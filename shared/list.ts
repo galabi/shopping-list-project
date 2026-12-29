@@ -1,0 +1,68 @@
+import { DEPARTMENTS, type Department, type Placement, UNSORTED } from "./departments.ts";
+
+export const MAX_ITEMS = 200;
+export const MAX_NAME_LENGTH = 100;
+
+export interface Item {
+  id: string;
+  name: string;
+  placement: Placement;
+  /** A person's choice must win over a late answer from Gemini. */
+  placedBy: "nobody" | "gemini" | "person";
+  done: boolean;
+}
+
+export type Change =
+  | { type: "add"; products: { id: string; name: string }[] }
+  | { type: "setDone"; id: string; done: boolean }
+  | { type: "move"; id: string; department: Department }
+  | { type: "delete"; id: string };
+
+export function changeList(items: Item[], change: Change): Item[] {
+  switch (change.type) {
+    case "add":
+      return [
+        ...items,
+        ...change.products.map(
+          ({ id, name }): Item => ({ id, name, placement: UNSORTED, placedBy: "nobody", done: false }),
+        ),
+      ];
+    case "setDone":
+      return items.map((item) => (item.id === change.id ? { ...item, done: change.done } : item));
+    case "move":
+      return items.map((item) =>
+        item.id === change.id ? { ...item, placement: change.department, placedBy: "person" } : item,
+      );
+    case "delete":
+      return items.filter((item) => item.id !== change.id);
+  }
+}
+
+export interface Group {
+  placement: Placement;
+  items: Item[];
+  left: number;
+}
+
+/** Unsorted first, then the given order. Departments missing from the order go last, so nothing is hidden. */
+export function groupByDepartment(items: Item[], order: readonly Department[]): Group[] {
+  const placements = new Set<Placement>([UNSORTED, ...order, ...DEPARTMENTS]);
+  return [...placements]
+    .map((placement) => {
+      const own = items.filter((item) => item.placement === placement);
+      const open = own.filter((item) => !item.done);
+      return { placement, items: [...open, ...own.filter((item) => item.done)], left: open.length };
+    })
+    .filter((group) => group.items.length > 0);
+}
+
+/** The reason these products cannot be added, in words for the shopper, or null when they can. */
+export function whyNotAdd(currentCount: number, names: string[]): string | null {
+  if (names.some((name) => name.length > MAX_NAME_LENGTH)) {
+    return `A product name can have up to ${MAX_NAME_LENGTH} characters. Put each product on its own line.`;
+  }
+  if (currentCount + names.length > MAX_ITEMS) {
+    return `A list can hold up to ${MAX_ITEMS} products. Delete some, or add fewer.`;
+  }
+  return null;
+}

@@ -1,15 +1,60 @@
+import { useReducer } from "react";
 import { DEPARTMENTS } from "../shared/departments.ts";
+import { changeList, groupByDepartment } from "../shared/list.ts";
+import { AddProducts } from "./AddProducts.tsx";
+import { DepartmentSign } from "./DepartmentSign.tsx";
+import { useOnline } from "./use-online.ts";
 
-/** Placeholder that proves the project runs. Step 2 replaces it with the approved design. */
+/** The list lives in memory for now and is lost on refresh. The database replaces that next. */
 export function App() {
+  const [items, change] = useReducer(changeList, []);
+  const online = useOnline();
+  const left = items.filter((item) => !item.done).length;
+
   return (
-    <main>
-      <h1>Shopping list</h1>
-      <ol>
-        {DEPARTMENTS.map((department) => (
-          <li key={department}>{department}</li>
-        ))}
-      </ol>
-    </main>
+    <div className="screen">
+      <header className="top">
+        <h1>Shopping list</h1>
+        {items.length > 0 && (
+          <p role="status">{left > 0 ? `${left} left to pick up` : "Everything is picked up"}</p>
+        )}
+        <AddProducts
+          count={items.length}
+          locked={!online}
+          onAdd={(names) =>
+            change({ type: "add", products: names.map((name) => ({ id: newId(), name })) })
+          }
+        />
+      </header>
+
+      {!online && (
+        <p className="notice" role="alert">
+          No connection. You can read the list, but changes won't save.
+        </p>
+      )}
+
+      <main className="list">
+        {items.length === 0 ? (
+          <div className="blank">
+            <h2>What do you need?</h2>
+            <p>
+              Add a product above, or paste a whole list with one product per line. Then use a
+              product's menu to choose its department.
+            </p>
+          </div>
+        ) : (
+          groupByDepartment(items, DEPARTMENTS).map((group) => (
+            <DepartmentSign key={group.placement} group={group} locked={!online} onChange={change} />
+          ))
+        )}
+      </main>
+    </div>
   );
+}
+
+let lastId = 0;
+/** Only unique within this page. The server creates the real ids once there is a database. */
+function newId() {
+  lastId += 1;
+  return `local-${lastId}`;
 }

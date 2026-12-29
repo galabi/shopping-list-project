@@ -1,0 +1,84 @@
+:root {
+  --floor: #dfe6ea;
+  --sheet: #fff;
+  --ink: #16243a;
+  --soft: #54647a;
+  --line: #d3dbe1;
+  --sign: #174a7c;
+  --tag: #ffd52e;
+  --alert: #b3261e;
+  --display: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  color: var(--ink);
+  background: var(--floor);
+  font: 500 17px/1.35 Barlow, system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body, h1, h2, p, ul { margin: 0; }
+button, textarea { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid #0b7bd6; outline-offset: 2px; }
+
+.screen { max-width: 560px; min-height: 100dvh; margin: auto; display: flex; flex-direction: column; }
+
+.top { position: sticky; top: 0; z-index: 1; padding: 14px 12px 12px; background: var(--sheet); }
+.top h1 { font: 700 25px/1 var(--display); }
+.top > p { margin-top: 4px; color: var(--soft); font-size: 15px; }
+
+.add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 12px; }
+.add textarea {
+  flex: 1; min-width: 0; min-height: 50px; max-height: 150px; padding: 10px 12px; resize: none;
+  field-sizing: content; border: 2px solid var(--soft); border-radius: 6px; background: var(--sheet); font-size: 18px;
+}
+.add textarea::placeholder { color: var(--soft); opacity: 1; }
+.add :disabled { opacity: 0.45; }
+.primary { min-height: 50px; padding: 0 20px; border-radius: 6px; background: var(--sign); color: #fff; font-weight: 600; }
+.problem { flex-basis: 100%; color: var(--alert); font-size: 16px; }
+.notice { padding: 12px; background: var(--alert); color: #fff; font-size: 16px; }
+
+.list { flex: 1; display: flex; flex-direction: column; padding: 0 12px 24px; }
+.blank { margin: auto; padding: 24px 18px; max-width: 400px; }
+.blank h2 { font: 700 32px/1.1 var(--display); margin-bottom: 10px; }
+.blank p { font-size: 18px; }
+
+/* A department is a sign hanging from the ceiling, with its shelf below. */
+.department { position: relative; padding-top: 18px; }
+.department::before {
+  content: ""; position: absolute; top: 0; left: 28px; right: 28px; height: 18px;
+  border: solid #8b9aa7; border-width: 0 2px;
+}
+.sign {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 50px; padding: 0 14px; border-radius: 5px 5px 0 0; background: var(--sign); color: #fff; font-size: 16px;
+}
+.sign h2 { font: 700 23px/1.1 var(--display); }
+.sign span { flex: none; }
+.unsorted .sign { background: var(--tag); color: var(--ink); }
+.done .sign { background: #8395a5; color: #0e1a2b; }
+
+.department ul { padding: 0; list-style: none; border-radius: 0 0 5px 5px; background: var(--sheet); }
+.department li { display: flex; }
+.department li + li { border-top: 1px solid var(--line); }
+.product {
+  flex: 1; min-width: 0; min-height: 54px; display: flex; align-items: center; gap: 12px;
+  padding: 6px 0 6px 14px; font-size: 19px; cursor: pointer;
+}
+.product input { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--sign); cursor: inherit; }
+.product bdi { min-width: 0; overflow-wrap: anywhere; }
+.product input:checked + bdi { color: var(--soft); text-decoration: line-through; }
+.product:has(:disabled) { cursor: not-allowed; }
+.more { flex: none; width: 48px; min-height: 54px; padding: 0; color: var(--soft); }
+.more:disabled { opacity: 0.45; }
+.more svg { display: block; width: 20px; margin: auto; fill: currentColor; }
+
+.menu {
+  width: 100%; max-width: 560px; max-height: 85dvh; margin: auto auto 0; padding: 0;
+  border: 0; border-radius: 12px 12px 0 0; color: inherit; background: var(--sheet);
+}
+.menu::backdrop { background: #0e1a2b99; }
+.menu-content { padding: 18px 16px max(18px, env(safe-area-inset-bottom)); }
+.menu h2 { margin-bottom: 10px; font: 700 23px/1.1 var(--display); overflow-wrap: anywhere; }
+.menu button { display: block; width: 100%; min-height: 46px; padding: 0 10px; border-radius: 5px; text-align: left; }
+.menu [aria-current] { background: var(--floor); font-weight: 600; }
+.menu .delete { margin-top: 6px; border-top: 1px solid var(--line); color: var(--alert); font-weight: 600; }
