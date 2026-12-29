@@ -2,7 +2,7 @@
 
 **Status:** version 1, assumptions approved on 2026-12-29 · **Due:** 2027-01-18
 
-Tags: **[Decided]** stated by the project owner · **[Approved]** proposed by the agent, approved by the owner
+Tags: **[Decided]** stated by the project owner · **[Approved]** proposed by the agent, approved by the owner · **[Proposed]** waiting for the owner
 
 ## 1. The problem
 
@@ -85,6 +85,8 @@ People shopping from a list sent over WhatsApp keep returning to the same aisle 
 | Classifying | The product appears at once, marked "Sorting" |
 | Classification failed | The product under "Unsorted", with a message and a retry |
 | No connection | A clear message, and editing is locked so nobody believes a change was saved |
+| A change was not saved | The change is taken back with a message, and products that failed to be added return to the add field |
+| The list cannot be opened | "Couldn't open the list" and a way to try again |
 | Invalid link | "List not found" and an option to create a new one |
 
 ## 7. Architectural boundaries
@@ -95,6 +97,7 @@ People shopping from a list sent over WhatsApp keep returning to the same aisle 
 - Gemini returns only a department from the closed list, or "Unsorted". Code decides the order.
 - Products added together are sent in one call. A saved classification is not sent again.
 - The number of calls and the input length are capped.
+- A list is created with its first product, so visits alone leave no empty lists behind. **[Proposed]**
 - The list identifier is long and random. A list cannot be read from the database without its identifier.
 - Two edits to the same product: the last one is kept. **[Approved]**
 

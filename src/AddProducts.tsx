@@ -6,7 +6,8 @@ import { ADD_FIELD_ID } from "./element-ids.ts";
 interface Props {
   count: number;
   locked: boolean;
-  onAdd: (names: string[]) => void;
+  /** Resolves to whether the products were saved. */
+  onAdd: (names: string[]) => Promise<boolean>;
 }
 
 export function AddProducts({ count, locked, onAdd }: Props) {
@@ -14,7 +15,7 @@ export function AddProducts({ count, locked, onAdd }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
     const names = parseProducts(text);
     if (names.length === 0) return;
@@ -22,9 +23,12 @@ export function AddProducts({ count, locked, onAdd }: Props) {
     setProblem(reason);
     // On a problem the text stays in the field, so a pasted list is not lost.
     if (reason) return;
-    onAdd(names);
     setText("");
     field.current?.focus();
+    if (!(await onAdd(names))) {
+      // Nothing typed may be lost: failed products return to the field, before anything typed since.
+      setText((typedSince) => [...names, typedSince].join("\n").trimEnd());
+    }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
