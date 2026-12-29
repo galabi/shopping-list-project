@@ -33,8 +33,8 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .ring circle { fill: none; stroke: var(--quiet); stroke-width: 7; }
 .ring .filled { stroke: var(--blue); stroke-linecap: round; transition: stroke-dashoffset 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
 
-/* The title scrolls away; the add field stays. */
-.add { position: sticky; top: 0; z-index: 1; padding: 8px 20px 10px; background: #ffffffe6; backdrop-filter: blur(18px); }
+/* The title scrolls away; the add field and the no-connection notice stay. */
+.bar { position: sticky; top: 0; z-index: 1; padding: 8px 20px 10px; background: #ffffffe6; backdrop-filter: blur(18px); }
 .field { position: relative; }
 .field textarea {
   display: block; width: 100%; min-height: 50px; max-height: 150px; padding: 13px 60px 13px 18px; resize: none;
@@ -49,7 +49,7 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .field button svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .field :disabled { opacity: 0.45; }
 .problem { padding: 8px 18px 0; color: var(--alert); font-size: 16px; }
-.notice { margin: 4px 20px 0; padding: 12px 18px; border-radius: 16px; background: var(--alert); color: #fff; font-size: 16px; }
+.notice { margin-top: 8px; padding: 12px 18px; border-radius: 16px; background: var(--alert); color: #fff; font-size: 16px; }
 
 .list { flex: 1; display: flex; flex-direction: column; padding-bottom: 40px; }
 .blank { margin: auto; padding: 24px 32px 80px; max-width: 420px; }
@@ -100,6 +100,8 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .menu-content { padding: 24px 12px max(16px, env(safe-area-inset-bottom)); }
 .menu h2 { padding: 0 12px; margin-bottom: 10px; font-size: 23px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .menu button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; padding: 0 12px; border-radius: 14px; text-align: left; }
+.menu .notice { margin: 0 12px 16px; }
+.menu button:disabled { opacity: 0.45; }
 .menu button .icon { color: var(--blue); }
 .menu [aria-current] { background: var(--fill); font-weight: 600; }
 .menu .delete { margin-top: 8px; color: var(--alert); font-weight: 600; }

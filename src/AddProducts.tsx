@@ -1,6 +1,7 @@
 import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
 import { whyNotAdd } from "../shared/list.ts";
 import { parseProducts } from "../shared/parse-products.ts";
+import { ADD_FIELD_ID } from "./element-ids.ts";
 
 interface Props {
   count: number;
@@ -27,8 +28,10 @@ export function AddProducts({ count, locked, onAdd }: Props) {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    // Enter while composing (for example Japanese or predictive input) picks a word, it does not submit.
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    // Enter while composing (for example in Japanese) picks a word, it does not submit.
+    // Safari can report isComposing as false for that key, but still gives it the code 229.
+    const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+    if (event.key === "Enter" && !event.shiftKey && !composing) {
       event.preventDefault();
       event.currentTarget.form?.requestSubmit();
     }
@@ -39,6 +42,7 @@ export function AddProducts({ count, locked, onAdd }: Props) {
       <div className="field">
         <textarea
           ref={field}
+        id={ADD_FIELD_ID}
           dir="auto"
           rows={1}
           aria-label="Add products, one per line"

@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { UNSORTED } from "../shared/departments.ts";
 import type { Change, Group, Item } from "../shared/list.ts";
 import { DepartmentIcon } from "./DepartmentIcon.tsx";
+import { optionsButtonId } from "./element-ids.ts";
 import { ProductMenu } from "./ProductMenu.tsx";
 import { useGlide } from "./use-glide.ts";
 
@@ -51,6 +52,7 @@ function ProductRow({ item, locked, onChange }: { item: Item } & Omit<Props, "gr
         <bdi>{item.name}</bdi>
       </label>
       <button
+        id={optionsButtonId(item.id)}
         className="more"
         aria-label={`Options for ${item.name}`}
         aria-haspopup="dialog"

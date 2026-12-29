@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { DEPARTMENTS } from "../shared/departments.ts";
 import type { Change, Item } from "../shared/list.ts";
 import { DepartmentIcon } from "./DepartmentIcon.tsx";
+import { NoConnection } from "./NoConnection.tsx";
 
 interface Props {
   item: Item;
@@ -36,6 +37,7 @@ export function ProductMenu({ item, locked, onChange, onClose }: Props) {
       }}
     >
       <div className="menu-content">
+        {locked && <NoConnection />}
         <h2>
           Move <bdi>{item.name}</bdi> to
         </h2>

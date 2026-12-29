@@ -56,6 +56,13 @@ export function groupByDepartment(items: Item[], order: readonly Department[]): 
     .filter((group) => group.items.length > 0);
 }
 
+/** The product shown after this one, or before it when it is the last. */
+export function neighbourOf(groups: Group[], id: string): Item | undefined {
+  const shown = groups.flatMap((group) => group.items);
+  const index = shown.findIndex((item) => item.id === id);
+  return index === -1 ? undefined : (shown[index + 1] ?? shown[index - 1]);
+}
+
 /** The reason these products cannot be added, in words for the shopper, or null when they can. */
 export function whyNotAdd(currentCount: number, names: string[]): string | null {
   if (names.some((name) => name.length > MAX_NAME_LENGTH)) {

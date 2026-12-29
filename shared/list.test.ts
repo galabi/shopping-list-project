@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEPARTMENTS, UNSORTED } from "./departments.ts";
-import { changeList, groupByDepartment, type Item, MAX_ITEMS, MAX_NAME_LENGTH, whyNotAdd } from "./list.ts";
+import { changeList, groupByDepartment, type Item, MAX_ITEMS, MAX_NAME_LENGTH, neighbourOf, whyNotAdd } from "./list.ts";
 
 const item = (id: string, over: Partial<Item> = {}): Item => ({
   id,
@@ -70,6 +70,24 @@ describe("showing the list by department (SPEC sections 3 and 6)", () => {
   it("never loses a product, even if the saved order misses its department", () => {
     const groups = groupByDepartment([item("a", { placement: "Baby" })], ["Frozen"]);
     expect(groups.flatMap((g) => g.items)).toHaveLength(1);
+  });
+});
+
+describe("neighbourOf: where to continue when a product leaves its place", () => {
+  const groups = groupByDepartment(
+    [item("a"), item("b"), item("c", { placement: "Frozen" })],
+    DEPARTMENTS,
+  );
+  it("is the next product on screen, even in the next department", () => {
+    expect(neighbourOf(groups, "a")?.id).toBe("b");
+    expect(neighbourOf(groups, "b")?.id).toBe("c");
+  });
+  it("is the previous product when the last one leaves", () => {
+    expect(neighbourOf(groups, "c")?.id).toBe("b");
+  });
+  it("is nothing for the only product, or one that is not there", () => {
+    expect(neighbourOf(groupByDepartment([item("a")], DEPARTMENTS), "a")).toBeUndefined();
+    expect(neighbourOf(groups, "x")).toBeUndefined();
   });
 });
 
