@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Change, changeList, type Item, MAX_ITEMS } from "../shared/list.ts";
+import { type Change, changeList, type Item, MAX_ITEMS, needsSorting, type SortOutcome } from "../shared/list.ts";
 import { createListStore } from "./list-store.ts";
 import { ListError, type ListsApi } from "./lists-api.ts";
 
@@ -7,7 +7,7 @@ type Mode = "ok" | "down" | "lose reply" | "missing" | "full" | "invalid" | "han
 
 /** A server that saves for real, and can fail in the ways a weak connection does. */
 function fakeServer(initial: Item[] = []) {
-  const server = { items: initial, mode: "ok" as Mode, sent: [] as Change[], created: 0 };
+  const server = { items: initial, mode: "ok" as Mode, sent: [] as Change[], created: 0, sorts: 0, sorting: "nothing" as SortOutcome | "hang" };
   async function answer<T>(work: () => T): Promise<T> {
     const { mode } = server;
     if (mode === "hang") return new Promise(() => {});
@@ -20,6 +20,17 @@ function fakeServer(initial: Item[] = []) {
   const api: ListsApi = {
     createList: () => answer(() => `list-${(server.created += 1)}`),
     load: () => answer(() => server.items),
+    sort: async () => {
+      server.sorts += 1;
+      const outcome = server.sorting;
+      if (outcome === "hang") return new Promise(() => {});
+      if (outcome === "done") {
+        server.items = server.items.map((i) =>
+          needsSorting(i) ? { ...i, placedBy: "gemini", placement: i.name === "???" ? "Unsorted" : "Frozen" } : i,
+        );
+      }
+      return outcome;
+    },
     send: (_id, change) =>
       answer(() => {
         server.sent.push(change);
@@ -204,6 +215,81 @@ describe("saving on a weak connection", () => {
     store.change({ type: "setDone", id: "a", done: true });
     await soon();
     expect(names(store.getState().items)).toEqual(["a", "theirs"]);
+  });
+});
+
+describe("sorting", () => {
+  it("shows new products at once and sorts them after they are saved", async () => {
+    const { server, store } = await open();
+    server.sorting = "done";
+    store.add(["peas", "???"]);
+    expect(store.getState().items).toMatchObject([{ name: "peas", placement: "Unsorted" }, { name: "???" }]);
+    await later();
+    expect(store.getState().items).toMatchObject([
+      { name: "peas", placement: "Frozen" },
+      { name: "???", placement: "Unsorted", placedBy: "gemini" },
+    ]);
+    expect(store.getState().sorting).toBe("idle");
+    expect(server.sorts).toBe(1);
+  });
+
+  it("lets the shopper go on while Gemini is thinking", async () => {
+    const { server, store } = await open([item("peas")]);
+    server.sorting = "hang";
+    await later(1);
+    store.change({ type: "setDone", id: "peas", done: true });
+    await soon();
+    expect(server.items).toMatchObject([{ done: true }]);
+    expect(store.getState().sorting).toBe("working");
+  });
+
+  it("tries twice, then says it failed and leaves the list intact (D4)", async () => {
+    const { server, store } = await open();
+    server.sorting = "failed";
+    store.add(["peas"]);
+    await later();
+    expect(server.sorts).toBe(2);
+    expect(store.getState()).toMatchObject({ sorting: "failed", items: [{ name: "peas", placement: "Unsorted" }] });
+    server.sorting = "done";
+    store.sortAgain();
+    await later();
+    expect(store.getState()).toMatchObject({ sorting: "idle", items: [{ placement: "Frozen" }] });
+  });
+
+  it("tries again by itself when another product is added after a failure", async () => {
+    const { server, store } = await open();
+    server.sorting = "failed";
+    store.add(["peas"]);
+    await later();
+    server.sorting = "done";
+    store.add(["corn"]);
+    await later();
+    expect(store.getState().items).toMatchObject([{ placement: "Frozen" }, { placement: "Frozen" }]);
+  });
+
+  it("does not ask more after the daily limit", async () => {
+    const { server, store } = await open();
+    server.sorting = "limit";
+    store.add(["peas"]);
+    await later();
+    expect(store.getState().sorting).toBe("limit");
+    expect(server.sorts).toBe(1);
+  });
+
+  it("waits for another phone that is already asking, but not forever", async () => {
+    const { server, store } = await open([]);
+    server.sorting = "busy";
+    store.add(["peas"]);
+    await later(8);
+    expect(store.getState().sorting).toBe("working");
+    await later(120);
+    expect(store.getState().sorting).toBe("failed");
+  });
+
+  it("asks nothing for products a person or Gemini has already looked at", async () => {
+    const { server } = await open([item("a", { placedBy: "gemini" }), item("b", { placement: "Baby", placedBy: "person" })]);
+    await later();
+    expect(server.sorts).toBe(0);
   });
 });
 

@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DEPARTMENTS } from "../shared/departments.ts";
-import { type Change, groupByDepartment, type Item, neighbourOf } from "../shared/list.ts";
+import { type Change, groupByDepartment, type Item, needsSorting, neighbourOf } from "../shared/list.ts";
 import { AddProducts } from "./AddProducts.tsx";
 import { DepartmentSection } from "./DepartmentSection.tsx";
 import { ADD_FIELD_ID, optionsButtonId } from "./element-ids.ts";
@@ -102,9 +102,10 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function List({ store }: { store: ListStore }) {
-  const { items, draft, problem, trouble, waiting } = useSyncExternalStore(store.subscribe, store.getState);
+  const { items, draft, problem, sorting, trouble, waiting } = useSyncExternalStore(store.subscribe, store.getState);
   const online = useOnline();
   const left = items.filter((item) => !item.done).length;
+  const unsorted = items.filter(needsSorting).length;
   const groups = groupByDepartment(items, DEPARTMENTS);
   const focusNext = useRef<string | null>(null);
 
@@ -163,6 +164,16 @@ function List({ store }: { store: ListStore }) {
             {online && <button onClick={store.retryNow}>Try now</button>}
           </div>
         )}
+        {!trouble && unsorted > 0 && (sorting === "failed" || sorting === "limit") && (
+          <div className="notice soft" role="status">
+            <p>
+              {sorting === "failed"
+                ? `Couldn't sort ${unsorted === 1 ? "1 product. It's" : `${unsorted} products. They're`} under Unsorted.`
+                : "Automatic sorting is used up for today. Choose departments from each product's menu."}
+            </p>
+            {online && sorting === "failed" && <button onClick={store.sortAgain}>Try again</button>}
+          </div>
+        )}
       </div>
 
       <main className="list">
@@ -170,13 +181,13 @@ function List({ store }: { store: ListStore }) {
           <div className="blank">
             <h2>What do you need?</h2>
             <p>
-              Add a product above, or paste a whole list with one product per line. Then use a
-              product's menu to choose its department.
+              Add a product above, or paste a whole list with one product per line. It is sorted by
+              department for you.
             </p>
           </div>
         ) : (
           groups.map((group) => (
-            <DepartmentSection key={group.placement} group={group} locked={!online} onChange={changeFromRow} />
+            <DepartmentSection key={group.placement} group={group} sorting={sorting === "working"} locked={!online} onChange={changeFromRow} />
           ))
         )}
       </main>

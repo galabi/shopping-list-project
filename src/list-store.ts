@@ -1,4 +1,4 @@
-import { type Change, changeList, type Item, MAX_ITEMS } from "../shared/list.ts";
+import { type Change, changeList, type Item, MAX_ITEMS, needsSorting } from "../shared/list.ts";
 import { ListError, type ListsApi } from "./lists-api.ts";
 import { newId } from "./new-id.ts";
 
@@ -9,6 +9,8 @@ export interface ListState {
   waiting: number;
   /** Why the shopper should not fully trust the screen right now. */
   trouble: "unsaved" | "outdated" | null;
+  /** limit: Gemini may not be asked again today. */
+  sorting: "idle" | "working" | "failed" | "limit";
   /** The text in the add field. It lives here so refused products can return to it. */
   draft: string;
   /** Words about a change the server refused for good. */
@@ -21,6 +23,10 @@ const FIRST_PAUSE = 2_000;
 const LONGEST_PAUSE = 15_000;
 /** How long a save may take before the shopper is told about it. */
 const SLOW = 3_000;
+const SORT_PAUSE = 2_000;
+const BUSY_PAUSE = 5_000;
+/** Longer than the 30 seconds after which the server takes products back from a request that died. */
+const BUSY_CHECKS = 8;
 
 /**
  * Shows every change at once and keeps sending it until the server confirms it. The screen is always the
@@ -39,13 +45,15 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
     items: [],
     waiting: 0,
     trouble: null,
+    sorting: "idle",
     draft: "",
     problem: null,
   };
   let endPause = () => {};
+  const onAnswer: (() => void)[] = [];
   const listeners = new Set<() => void>();
 
-  function show(next: Partial<Pick<ListState, "status" | "trouble" | "problem">> = {}) {
+  function show(next: Partial<Pick<ListState, "status" | "trouble" | "sorting" | "problem">> = {}) {
     state = {
       ...state,
       ...next,
@@ -72,6 +80,50 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
     // Every reply is the whole current list, so a saved change is a refresh too.
     wantsRefresh = false;
     show({ status: "ready", ...(waiting.length === 0 && { trouble: null }) });
+    for (const resolve of onAnswer.splice(0)) resolve();
+    // A failure holds until the shopper asks again or adds something new.
+    if (state.sorting === "idle" || change?.type === "add") void sort();
+  }
+
+  const pauseFor = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
+
+  /**
+   * Runs beside saving, so checking products never waits for Gemini. Its result is read through a refresh,
+   * which takes its turn among the changes and so cannot bring back an older list.
+   */
+  async function sort() {
+    if (state.sorting === "working" || !listId || !saved.some(needsSorting)) return;
+    show({ sorting: "working" });
+    show({ sorting: await askUntilSorted(listId) });
+  }
+
+  async function askUntilSorted(id: string): Promise<ListState["sorting"]> {
+    let failures = 0;
+    let busy = 0;
+    while (state.status === "ready" && saved.some(needsSorting)) {
+      const outcome = await api.sort(id);
+      if (outcome === "limit") return "limit";
+      if (outcome === "failed") {
+        if (++failures === 2) return "failed";
+        await pauseFor(SORT_PAUSE);
+        continue;
+      }
+      if (outcome === "busy") {
+        if (++busy === BUSY_CHECKS) return "failed";
+        await pauseFor(BUSY_PAUSE);
+      }
+      const answered = new Promise<void>((resolve) => onAnswer.push(resolve));
+      refresh();
+      await answered;
+      // The server has nothing left to sort, so asking again could only go round in circles.
+      if (outcome === "nothing") break;
+    }
+    return "idle";
+  }
+
+  function refresh() {
+    wantsRefresh = true;
+    void work();
   }
 
   async function work() {
@@ -156,10 +208,8 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
       typed = text;
       show({ problem: null });
     },
-    refresh() {
-      wantsRefresh = true;
-      void work();
-    },
+    refresh,
+    sortAgain: () => void sort(),
     retryNow: () => endPause(),
     /** After the list was deleted: a new list with everything that was on screen. */
     moveToNewList() {

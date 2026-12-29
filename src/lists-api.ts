@@ -1,4 +1,4 @@
-import type { Change, Item } from "../shared/list.ts";
+import type { Change, Item, SortOutcome } from "../shared/list.ts";
 
 /**
  * missing, full and invalid are answers from our own server and final. failed is everything else, such as a
@@ -19,19 +19,23 @@ export interface ListsApi {
   load(listId: string): Promise<Item[]>;
   /** Sends one change and returns the list as the server has it afterwards. */
   send(listId: string, change: Change): Promise<Item[]>;
+  /** Asks the server to sort the products nobody has placed. Never throws. */
+  sort(listId: string): Promise<SortOutcome>;
 }
 
 /** Longer than the server lets the database work, so an attempt is over before the next one starts. */
 const TIMEOUT = 10_000;
+/** Gemini gets 10 seconds, with a database call before and after it. */
+const SORT_TIMEOUT = 20_000;
 
-async function call<T>(method: string, path: string, body?: object): Promise<T> {
+async function call<T>(method: string, path: string, body?: object, timeout = TIMEOUT): Promise<T> {
   let ok: boolean;
   let answer: T & { error?: string };
   try {
     const response = await fetch(`/api/lists${path}`, {
       method,
       body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT),
+      signal: AbortSignal.timeout(timeout),
     });
     ok = response.ok;
     answer = await response.json();
@@ -47,6 +51,14 @@ async function call<T>(method: string, path: string, body?: object): Promise<T> 
 export const listsApi: ListsApi = {
   createList: async () => (await call<{ id: string }>("POST", "")).id,
   load: async (listId) => (await call<{ items: Item[] }>("GET", `/${encodeURIComponent(listId)}`)).items,
+  async sort(listId) {
+    try {
+      const path = `/${encodeURIComponent(listId)}/sort`;
+      return (await call<{ outcome: SortOutcome }>("POST", path, undefined, SORT_TIMEOUT)).outcome;
+    } catch {
+      return "failed";
+    }
+  },
   async send(listId, change) {
     const items = `/${encodeURIComponent(listId)}/items`;
     const request = () => {

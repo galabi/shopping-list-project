@@ -10,6 +10,21 @@ export interface ListsDb {
   setDone(listId: string, itemId: string, done: boolean): Promise<void>;
   move(listId: string, itemId: string, department: Department): Promise<void>;
   deleteItem(listId: string, itemId: string): Promise<void>;
+  /** Reserves unplaced products for one Gemini call and counts it against the day's limit. */
+  claimProducts(listId: string, model: string, dailyCalls: number): Promise<Claim>;
+  /** Records the call and saves its placements, except where a person has chosen in the meantime. */
+  finishCall(listId: string, call: number, claimed: string[], result: CallResult): Promise<void>;
+}
+
+export type Claim =
+  | { status: "ok"; call: number; products: { id: string; name: string }[] }
+  | { status: "missing" | "nothing" | "busy" | "limit" };
+
+export interface CallResult {
+  outcome: "ok" | "timeout" | "quota" | "bad_answer" | "error";
+  duration: number;
+  tokens?: { input: number; output: number };
+  placements: { id: string; department: Department | null }[];
 }
 
 interface ItemRow {
@@ -59,6 +74,25 @@ export function supabaseListsDb(url: string, secretKey: string): ListsDb {
     },
     async deleteItem(listId, itemId) {
       check(await client.from("items").delete().eq("list_id", listId).eq("id", itemId));
+    },
+    async claimProducts(listId, model, dailyCalls) {
+      return check(
+        await client.rpc("claim_products", { p_list_id: listId, p_model: model, p_daily_calls: dailyCalls }),
+      );
+    },
+    async finishCall(listId, call, claimed, { outcome, duration, tokens, placements }) {
+      check(
+        await client.rpc("finish_call", {
+          p_list_id: listId,
+          p_call: call,
+          p_claimed: claimed,
+          p_outcome: outcome,
+          p_duration_ms: duration,
+          p_input_tokens: tokens?.input ?? null,
+          p_output_tokens: tokens?.output ?? null,
+          p_placements: placements,
+        }),
+      );
     },
   };
 }
