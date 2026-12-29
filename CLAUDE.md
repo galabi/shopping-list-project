@@ -8,7 +8,11 @@ When requirements conflict, list order wins over sharing and over any other addi
 
 ## Current state
 
-There is no code yet. Netlify, Supabase and Gemini are chosen. Libraries and the build and test commands are not decided; add them here once they exist.
+Step 1 of `docs/PLAN.md`: the project runs and shows a placeholder. No server, database or Gemini yet.
+
+- `src/` is the browser, `shared/` is logic used by both browser and server.
+- `npm run dev` starts the site. `npm run check` runs type check, lint, tests and build; run it before saying a change is done.
+- React, TypeScript, Vite, Vitest. The other libraries in the plan are added in the step that needs them.
 
 ## Language
 
