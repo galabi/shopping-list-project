@@ -73,7 +73,9 @@ People shopping from a list sent over WhatsApp keep returning to the same aisle 
 
 - **Language:** the whole site is in English, left to right. **[Decided]** Product names are shown exactly as typed, in any language. D1 measures English names only.
 - **Hierarchy:** what is left to pick up comes first, by department. Checked products move to the bottom of their department.
-- **Interaction:** one add field, tap to check, drag departments, and a share button. No other controls.
+- **Interaction:** one add field at the top of the screen **[Decided]**, tap to check, drag departments, a share button, and a menu on each product to move or delete it. No other controls.
+- **Finished departments** stay open, marked "Done". **[Decided]**
+- **Look:** departments are blue hanging signs without numbers, so they are not mistaken for real aisle numbers. Yellow is kept for what needs attention. Approved mockup: [main-screen.html](design/main-screen.html). **[Approved]**
 - **Fit:** comfortable to use on a phone with one hand. **[Approved]**
 
 | State | What the user sees |
@@ -81,7 +83,7 @@ People shopping from a list sent over WhatsApp keep returning to the same aisle 
 | Empty list | A short explanation and the add field |
 | Classifying | The product appears at once, marked "Sorting" |
 | Classification failed | The product under "Unsorted", with a message and a retry |
-| No connection | A clear message that changes are not being saved right now |
+| No connection | A clear message, and editing is locked so nobody believes a change was saved |
 | Invalid link | "List not found" and an option to create a new one |
 
 ## 7. Architectural boundaries
