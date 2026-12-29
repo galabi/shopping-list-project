@@ -9,7 +9,7 @@ export const DEPARTMENTS = [
   "Drinks",
   "Cleaning & Household",
   "Personal Care & Hygiene",
-  "Baby",
+  "Babies",
   "Frozen",
 ] as const;
 
