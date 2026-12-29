@@ -8,7 +8,7 @@ When requirements conflict, list order wins over sharing and over any other addi
 
 ## Current state
 
-Step 1 of `docs/PLAN.md`: the project runs and shows a placeholder. No server, database or Gemini yet.
+Step 2 of `docs/PLAN.md`: the screen works, but the list lives in memory and is lost on refresh. No server, database or Gemini yet. Next is the server, with Supabase running locally in Docker; hosted accounts are opened only before the first deploy.
 
 - `src/` is the browser, `shared/` is logic used by both browser and server.
 - `npm run dev` starts the site. `npm run check` runs type check, lint, tests and build; run it before saying a change is done.

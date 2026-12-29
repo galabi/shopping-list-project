@@ -75,7 +75,8 @@ People shopping from a list sent over WhatsApp keep returning to the same aisle 
 - **Hierarchy:** what is left to pick up comes first, by department. Checked products move to the bottom of their department.
 - **Interaction:** one add field at the top of the screen **[Decided]**, tap to check, drag departments, a share button, and a menu on each product to move or delete it. No other controls.
 - **Finished departments** stay open, marked "Done". **[Decided]**
-- **Look:** departments are blue hanging signs without numbers, so they are not mistaken for real aisle numbers. Yellow is kept for what needs attention. Approved mockup: [main-screen.html](design/main-screen.html). **[Approved]**
+- **Look:** white, calm and spacious, option F in [the second round of designs](design/options-2.html). **[Decided]** Each department has a blue icon and no number, so it is not mistaken for a real aisle. Yellow is kept for what needs attention. A ring in the header fills up as products are checked. The title scrolls away and the add field stays in view.
+- **How the look was chosen:** a [first mockup](design/main-screen.html) with hanging signs, then [four different directions](design/options.html), then three refinements of the signs' blue and yellow. The mockups show appearance; where they differ from this document, this document wins.
 - **Fit:** comfortable to use on a phone with one hand. **[Approved]**
 
 | State | What the user sees |

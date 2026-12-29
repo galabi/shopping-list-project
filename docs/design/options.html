@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Screen options</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@700&family=Barlow:wght@500;600&family=Courier+Prime:wght@400;700&family=Bricolage+Grotesque:wght@500;700;800&family=Archivo:wght@500;600;800&display=swap">
+<style>
+/* Comparison page only: sample data, nothing is saved. All options share one list. */
+*{box-sizing:border-box}
+body{margin:0;background:#c9cfd3;color:#1b2530;font:500 17px/1.4 Barlow,system-ui,sans-serif}
+h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
+button,input{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer}
+:focus-visible{outline:3px solid #0b7bd6;outline-offset:2px}
+.intro{padding:28px 28px 4px;max-width:760px}.intro h1{font:700 32px/1.1 "Barlow Semi Condensed",sans-serif;margin-bottom:6px}
+.options{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:36px 28px;padding:24px 28px 48px;max-width:1640px}
+.option{max-width:390px;width:100%;margin:auto;display:flex;flex-direction:column;gap:12px;height:100%}
+.about h2{font:700 24px/1.1 "Barlow Semi Condensed",sans-serif}.about{min-height:104px}
+.about p{font-size:16px}
+.phone{height:720px;border:7px solid #1b2530;border-radius:32px;overflow:hidden;display:flex;flex-direction:column}
+.pick{min-height:50px;border-radius:8px;background:#fff;font-weight:600}
+.pick[aria-pressed=true]{background:#1b2530;color:#fff}
+/* shared skeleton */
+.top{padding:14px 14px 12px}.add{display:flex;gap:8px;margin-top:10px}
+.add input{flex:1;min-width:0;height:48px;padding:0 12px;border-radius:6px;border:2px solid;background:#fff}
+.add input::placeholder{color:inherit;opacity:.72}
+.add button{height:48px;padding:0 18px;border-radius:6px;font-weight:600}
+.body{flex:1;overflow:auto}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;text-align:left}
+.box{flex:none;width:24px;height:24px;border:2px solid;display:grid;place-items:center}
+.box svg{width:15px;opacity:0}[aria-checked=true] .box svg{opacity:1}
+.name{overflow-wrap:anywhere}[aria-checked=true] .name{text-decoration:line-through}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px}.head span{flex:none}
+
+/* A: hanging signs */
+.a{background:#dfe6ea;color:#16243a}.a .top{background:#fff}.a h3{font:700 25px/1 "Barlow Semi Condensed",sans-serif}.a .sub{color:#54647a;font-size:15px;margin-top:4px}
+.a .add input{border-color:#54647a}.a .add button{background:#174a7c;color:#fff}.a .body{padding:0 12px 20px}
+.a .dept{padding-top:18px;position:relative}.a .dept::before{content:"";position:absolute;top:0;left:26px;right:26px;height:18px;border:solid #8b9aa7;border-width:0 2px}
+.a .head{position:relative;min-height:48px;padding:0 14px;border-radius:5px 5px 0 0;background:#174a7c;color:#fff}.a .head h4{margin:0;font:700 22px/1.1 "Barlow Semi Condensed",sans-serif}
+.a .un .head{background:#ffd52e;color:#16243a}.a .fin .head{background:#8395a5;color:#0e1a2b}
+.a ul{background:#fff;border-radius:0 0 5px 5px}.a li+li{border-top:1px solid #d3dbe1}.a .row{padding:0 14px;font-size:18px}
+.a .box{border-color:#54647a;border-radius:5px}.a [aria-checked=true] .box{background:#174a7c;border-color:#174a7c;color:#fff}.a [aria-checked=true] .name{color:#54647a}
+
+/* B: till receipt */
+.b{background:#5d6b62;color:#26231f;font-family:"Courier Prime",Courier,monospace;font-weight:400}
+.b .paper{flex:1;min-height:0;margin:14px 14px 0;background:#fdfdfb;display:flex;flex-direction:column}
+.b .top{text-align:center}.b h3{font-size:25px;font-weight:700;line-height:1.1}.b .add{border-top:2px dashed #26231f;padding-top:12px}
+.b .add input{border:0;border-bottom:2px solid #26231f;border-radius:0;padding:0 2px}.b .add button{border-radius:0;background:#26231f;color:#fff}
+.b .body{padding:0 14px 28px}.b .dept{border-top:2px dashed #26231f;padding:12px 0 6px}.b .head h4{margin:0;font-size:18px;font-weight:700}
+.b .un .head{background:#26231f;color:#fff;padding:3px 8px}
+.b .row{min-height:46px;font-size:18px}.b .row::after{content:"";order:1;flex:1;border-bottom:2px dotted #8b857b;transform:translateY(4px)}.b .box{order:2;border-radius:50%;border-color:#26231f}
+.b [aria-checked=true] .box{background:#26231f;color:#fff}.b [aria-checked=true] .name{color:#6b665e}.b .total{border-top:2px dashed #26231f;padding-top:14px;display:flex;justify-content:space-between;font-size:20px;font-weight:700}
+
+/* C: colour tiles */
+.c{background:#fff;color:#201a33;font-family:"Bricolage Grotesque",system-ui,sans-serif}.c .top{padding-bottom:14px}.c h3{font-size:28px;font-weight:800;line-height:1}.c .sub{margin-top:4px;font-size:16px}
+.c .add input{border-color:#201a33;border-radius:24px;padding:0 18px}.c .add button{background:#201a33;color:#fff;border-radius:24px}
+.c .dept{background:var(--c);padding:14px 14px 18px}.c .head h4{margin:0;font-size:20px;font-weight:700}
+.c ul{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.c .row{min-height:82px;height:100%;padding:12px;background:#fff;border-radius:14px;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:6px;font-size:18px;font-weight:700;line-height:1.15}
+.c .box{order:2;align-self:flex-end;width:22px;height:22px;border-radius:50%;border-color:#6d6780}
+.c [aria-checked=true]{background:transparent;box-shadow:inset 0 0 0 2px #201a3355;font-weight:500}.c [aria-checked=true] .box{background:#201a33;border-color:#201a33;color:#fff}
+
+/* D: one department at a time */
+.d{background:#12463a;color:#fff;font-family:Archivo,system-ui,sans-serif}.d h3{font-size:18px;font-weight:600}.d .top .head span{font-size:16px}
+.d .add input{border-color:#fff;color:#12322b}.d .add button{background:#f6b8c8;color:#12322b}
+.d .strip{display:flex;gap:4px;padding:2px 14px 12px}.d .strip button{flex:1;min-width:0;height:44px;padding:0;display:grid;place-items:center}
+.d .strip i{display:block;width:100%;height:10px;background:#ffffff4d;border-radius:5px}.d .strip .fin i{background:#f6b8c8}.d .strip [aria-current] i{height:22px;background:#fff}
+.d .body{background:#fff;color:#12322b;padding:22px 18px;border-radius:22px 22px 0 0;display:flex;flex-direction:column}
+.d .body h4{margin:0;font-size:36px;font-weight:800;line-height:1.02;letter-spacing:-.02em}.d .body .sub{margin:8px 0 12px}
+.d .row{min-height:66px;font-size:23px;font-weight:600}.d li{border-top:2px solid #dbe6e2}.d .box{width:32px;height:32px;border-radius:9px;border-color:#12463a}.d .box svg{width:20px}
+.d [aria-checked=true] .box{background:#12463a;color:#fff}.d [aria-checked=true] .name{color:#58706a}
+.d .next{margin-top:auto;min-height:62px;flex:none;border-radius:14px;background:#12463a;color:#fff;font-size:19px;font-weight:600;padding:8px 14px}
+</style>
+</head>
+<body>
+<header class="intro"><h1>Choose a screen</h1><p>Try each one: add a product, check things off, scroll. All four share the same list, so you see the same moment in every design.</p></header>
+<div class="options" id="options"></div>
+<script>
+const COLORS={"Unsorted":"#ffd84a","Fruit & Vegetables":"#a9dd8f","Bread & Bakery":"#f3c98b","Dairy & Eggs":"#a8d5f5","Meat, Poultry & Fish":"#f7a9a0","Pantry & Canned Goods":"#e2cf6e","Drinks":"#c5b5f2","Cleaning & Household":"#8fdccd","Frozen":"#c3d3f7"};
+const items=[["Bamba","Unsorted"],["tomatoes","Fruit & Vegetables",1],["bananas","Fruit & Vegetables",1],["sliced bread","Bread & Bakery"],["cottage cheese","Dairy & Eggs"],["milk 3%","Dairy & Eggs"],["eggs L","Dairy & Eggs",1],["ground beef","Meat, Poultry & Fish"],["rice","Pantry & Canned Goods"],["Barilla pasta","Pantry & Canned Goods"],["Coke Zero","Drinks"],["toilet paper","Cleaning & Household"],["frozen peas","Frozen"]].map(([name,dept,done])=>({name,dept,done:!!done}));
+const OPTIONS=[["a","A. Hanging signs","The current design. Looks like the signs above supermarket aisles."],["b","B. Receipt","A long till receipt. Quiet, black and white, and the most products on screen."],["c","C. Color tiles","Each department has its own color, and products are big tiles that are easy to tap."],["d","D. One department at a time","Shows only where you are now, in large text. A button takes you to the next department."]];
+let picked=null,current="Dairy & Eggs";
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const groups=()=>Object.keys(COLORS).map(d=>{const own=items.filter(i=>i.dept===d);return{d,left:own.filter(i=>!i.done).length,own:own.sort((a,b)=>a.done-b.done)}}).filter(g=>g.own.length);
+const leftText=g=>g.left?`${g.left} left`:"Done";
+function rows(g){const ul=el("ul");for(const i of g.own){const li=el("li"),b=el("button","row");b.setAttribute("role","checkbox");b.setAttribute("aria-checked",i.done);b.dataset.n=i.name;const box=el("span","box");box.innerHTML='<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9l4 4 8-9" fill="none" stroke="currentColor" stroke-width="3"/></svg>';const n=el("span","name",i.name);n.dir="auto";b.append(box,n);b.onclick=()=>{i.done=!i.done;draw()};li.append(b);ul.append(li)}return ul}
+function addForm(){const f=el("form","add"),i=el("input");i.placeholder="Add a product";i.setAttribute("aria-label","Add a product");f.append(i,el("button","","Add"));f.onsubmit=e=>{e.preventDefault();const name=i.value.trim();if(!name)return;items.push({name,dept:"Unsorted",done:false});current="Unsorted";draw()};return f}
+function screen(k){
+ const p=el("div","phone "+k),gs=groups(),left=items.filter(i=>!i.done).length,top=el("div","top"),body=el("div","body");
+ if(k==="d"){
+  const h=el("div","head");h.append(el("h3","","Shopping list"),el("span","",`${left} left`));top.append(h,addForm());
+  const at=Math.max(0,gs.findIndex(g=>g.d===current)),g=gs[at],strip=el("nav","strip");strip.setAttribute("aria-label","Departments");
+  gs.forEach((x,n)=>{const b=el("button",x.left?"":"fin");b.append(el("i"));b.title=x.d;b.setAttribute("aria-label",`${x.d}, ${leftText(x)}`);if(n===at)b.setAttribute("aria-current","true");b.onclick=()=>{current=x.d;draw()};strip.append(b)});
+  body.append(el("h4","",g.d),el("p","sub",g.left?`${g.left} left here`:"Done here"),rows(g));
+  const nx=[...gs.slice(at+1),...gs.slice(0,at)].find(x=>x.left);
+  if(nx){const b=el("button","next",`Next: ${nx.d}`);b.onclick=()=>{current=nx.d;draw()};body.append(b)}
+  p.append(top,strip,body);return p}
+ top.append(el("h3","","Shopping list"),el("p","sub",left?`${left} left to pick up`:"Everything is picked up"),addForm());
+ for(const g of gs){const s=el("section","dept"+(g.d==="Unsorted"?" un":g.left?"":" fin"));s.style.setProperty("--c",COLORS[g.d]);const h=el("div","head");h.append(el("h4","",g.d),el("span","",leftText(g)));s.append(h,rows(g));body.append(s)}
+ if(k==="b"){const t=el("div","total");t.append(el("span","","Left to pick up"),el("span","",left));body.append(t);const paper=el("div","paper");paper.append(top,body);p.append(paper)}else p.append(top,body);
+ return p}
+function draw(){
+ const host=document.getElementById("options"),scroll={};host.querySelectorAll(".option").forEach(o=>scroll[o.dataset.k]=o.querySelector(".body").scrollTop);
+ const a=document.activeElement,fk=a?.closest?.(".option")?.dataset.k,fn=a?.dataset?.n;
+ host.replaceChildren(...OPTIONS.map(([k,title,text])=>{const o=el("section","option");o.dataset.k=k;const ab=el("div","about");ab.append(el("h2","",title),el("p","",text));
+  const b=el("button","pick",picked===k?`Your choice: ${k.toUpperCase()}`:`Choose ${k.toUpperCase()}`);b.setAttribute("aria-pressed",picked===k);b.onclick=()=>{picked=picked===k?null:k;draw()};o.append(ab,screen(k),b);return o}));
+ for(const k in scroll)host.querySelector(`[data-k=${k}] .body`).scrollTop=scroll[k];
+ if(fk&&fn)[...host.querySelectorAll(`[data-k=${fk}] .row`)].find(r=>r.dataset.n===fn)?.focus({preventScroll:true})}
+draw();
+</script>
+</body>
+</html>
