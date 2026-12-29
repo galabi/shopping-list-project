@@ -1,0 +1,20 @@
+{
+  // Only what this project uses. Everything else stays off to keep the local start small.
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "shopping_list",
+  "api": { "enabled": true, "port": 54321, "schemas": ["public"], "max_rows": 1000 },
+  "db": {
+    "port": 54322,
+    "shadow_port": 54320,
+    "major_version": 17,
+    "seed": { "enabled": false }
+  },
+  "realtime": { "enabled": true },
+  "studio": { "enabled": false },
+  "local_smtp": { "enabled": false },
+  "storage": { "enabled": false },
+  // Nobody signs in. It is on only because the local API keys are issued through it.
+  "auth": { "enabled": true, "enable_signup": false },
+  "edge_runtime": { "enabled": false },
+  "analytics": { "enabled": false }
+}

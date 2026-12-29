@@ -1,7 +1,20 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { devApi } from "./server/dev-plugin.ts";
 
 export default defineConfig({
-  plugins: [react()],
-  test: { include: ["{src,shared}/**/*.test.ts"] },
+  plugins: [react(), devApi()],
+  test: {
+    projects: [
+      {
+        test: {
+          name: "logic",
+          include: ["{src,shared,server}/**/*.test.ts"],
+          exclude: ["**/*.db.test.ts"],
+        },
+      },
+      // Needs the local Supabase, so it runs on request with `npm run test:db`.
+      { test: { name: "database", include: ["server/**/*.db.test.ts"] } },
+    ],
+  },
 });

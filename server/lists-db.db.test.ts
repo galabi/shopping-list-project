@@ -1,0 +1,96 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { loadEnv } from "vite";
+import { afterAll, beforeEach, expect, it } from "vitest";
+import { MAX_ITEMS } from "../shared/list.ts";
+import { supabaseListsDb } from "./lists-db.ts";
+
+const env = loadEnv("development", process.cwd(), "");
+const url = env.SUPABASE_URL ?? "";
+// These tests create and delete rows, so they refuse to touch anything but the local database.
+if (!/^http:\/\/(127\.0\.0\.1|localhost):/.test(url)) throw new Error("SUPABASE_URL must be the local Supabase");
+
+const db = supabaseListsDb(url, env.SUPABASE_SECRET_KEY!);
+const admin = createClient(url, env.SUPABASE_SECRET_KEY!);
+const created: string[] = [];
+let list: string;
+async function newList() {
+  const id = randomBytes(16).toString("base64url");
+  await db.createList(id);
+  created.push(id);
+  return id;
+}
+const product = (name: string) => ({ id: randomUUID(), name });
+const names = async (id: string) => (await db.getItems(id))?.map((item) => item.name);
+
+beforeEach(async () => {
+  list = await newList();
+});
+afterAll(async () => {
+  await admin.from("lists").delete().in("id", created);
+});
+
+it("keeps the typed order, also across separate adds and later changes", async () => {
+  const first = ["z", "a", "crème", "m"].map(product);
+  await db.addItems(list, first);
+  await db.addItems(list, [product("last")]);
+  await db.setDone(list, first[0]!.id, true);
+  expect(await names(list)).toEqual(["z", "a", "crème", "m", "last"]);
+});
+
+it("tells an empty list from a missing one", async () => {
+  expect(await db.getItems(list)).toEqual([]);
+  expect(await db.getItems("A".repeat(22))).toBeNull();
+  expect(await db.addItems("A".repeat(22), [product("x")])).toBe("missing");
+});
+
+it("checks, moves and deletes only the chosen product", async () => {
+  const [a, b] = [product("a"), product("b")];
+  await db.addItems(list, [a, b]);
+  await db.setDone(list, a.id, true);
+  await db.move(list, a.id, "Frozen");
+  expect(await db.getItems(list)).toMatchObject([
+    { name: "a", done: true, placement: "Frozen", placedBy: "person" },
+    { name: "b", done: false, placement: "Unsorted", placedBy: "nobody" },
+  ]);
+  await db.deleteItem(list, a.id);
+  expect(await names(list)).toEqual(["b"]);
+});
+
+it("does not let one list change a product of another", async () => {
+  const mine = product("mine");
+  await db.addItems(list, [mine]);
+  const other = await newList();
+  await db.setDone(other, mine.id, true);
+  await db.move(other, mine.id, "Baby");
+  await db.deleteItem(other, mine.id);
+  await db.addItems(other, [{ id: mine.id, name: "taken over" }]);
+  expect(await db.getItems(list)).toMatchObject([{ name: "mine", done: false, placement: "Unsorted" }]);
+  expect(await names(other)).toEqual([]);
+});
+
+it("adds nothing twice when a request is repeated", async () => {
+  const products = [product("a"), product("b")];
+  await db.addItems(list, products);
+  expect(await db.addItems(list, products)).toBe("ok");
+  expect(await names(list)).toEqual(["a", "b"]);
+});
+
+it("holds the limit when two phones add at the same moment", async () => {
+  const batch = () => Array.from({ length: MAX_ITEMS * 0.75 }, () => product("x"));
+  const results = await Promise.all([db.addItems(list, batch()), db.addItems(list, batch())]);
+  expect(results.sort()).toEqual(["full", "ok"]);
+  expect(await names(list)).toHaveLength(MAX_ITEMS * 0.75);
+});
+
+it("shows and gives nothing to the browser's public key (SPEC section 7)", async () => {
+  await db.addItems(list, [product("private")]);
+  const browser = createClient(url, env.SUPABASE_PUBLISHABLE_KEY!);
+  for (const table of ["lists", "items"]) {
+    const read = await browser.from(table).select();
+    expect(read.data ?? []).toEqual([]);
+    expect(read.error).not.toBeNull();
+  }
+  expect((await browser.from("lists").insert({ id: "B".repeat(22) })).error).not.toBeNull();
+  expect((await browser.rpc("add_items", { p_list_id: list, p_items: [], p_max: 9 })).error).not.toBeNull();
+});

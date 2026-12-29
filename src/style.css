@@ -49,12 +49,20 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .field button svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .field :disabled { opacity: 0.45; }
 .problem { padding: 8px 18px 0; color: var(--alert); font-size: 16px; }
+.notice.soft { display: flex; align-items: center; gap: 12px; background: var(--tag); color: var(--ink); }
+.notice.soft p { flex: 1; }
+.notice.soft button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--ink); color: #fff; font-weight: 600; }
 .notice { margin-top: 8px; padding: 12px 18px; border-radius: 16px; background: var(--alert); color: #fff; font-size: 16px; }
 
 .list { flex: 1; display: flex; flex-direction: column; padding-bottom: 40px; }
 .blank { margin: auto; padding: 24px 32px 80px; max-width: 420px; }
-.blank h2 { margin-bottom: 8px; font-size: 28px; line-height: 1.1; font-weight: 700; letter-spacing: -0.022em; }
+.blank h1, .blank h2 { margin-bottom: 8px; font-size: 28px; line-height: 1.1; font-weight: 700; letter-spacing: -0.022em; }
 .blank p { color: var(--soft); font-size: 18px; }
+
+.action {
+  display: inline-block; margin-top: 20px; padding: 13px 24px; border-radius: 25px;
+  background: var(--blue); color: #fff; font-weight: 600; text-decoration: none;
+}
 
 .department { padding: 18px 20px 6px; }
 .heading { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }

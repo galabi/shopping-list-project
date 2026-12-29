@@ -8,11 +8,15 @@ When requirements conflict, list order wins over sharing and over any other addi
 
 ## Current state
 
-Step 2 of `docs/PLAN.md`: the screen works, but the list lives in memory and is lost on refresh. No server, database or Gemini yet. Next is the server, with Supabase running locally in Docker; hosted accounts are opened only before the first deploy.
+Step 2 of `docs/PLAN.md`: lists are saved and open by link, `/l/<id>`. No live updates, share button, dragging or Gemini yet. Hosted accounts are opened only before the first deploy.
 
-- `src/` is the browser, `shared/` is logic used by both browser and server.
-- `npm run dev` starts the site. `npm run check` runs type check, lint, tests and build; run it before saying a change is done.
-- React, TypeScript, Vite, Vitest. The other libraries in the plan are added in the step that needs them.
+- `src/` is the browser, `server/` the API, `shared/` logic used by both, `supabase/migrations/` the tables.
+- Only `server/` talks to the database. `netlify/functions/api.ts` and `npm run dev` run the same API.
+- `src/list-store.ts` owns saving: changes show at once, go one at a time in order, and are sent again until confirmed. Every change must be safe to send twice.
+- `npm run db:start` starts Supabase in Docker. `npm run dev` starts the site. Settings are in `.env`.
+- `npm run check` runs type check, lint, tests and build; run it before saying a change is done.
+- `npm run test:db` checks the real tables and permissions. It is not part of `check` or GitHub; run it after touching `supabase/` or `server/lists-db.ts`.
+- Change tables only with a new migration file. `npm run db:reset` deletes all local lists.
 
 ## Language
 
