@@ -1,0 +1,30 @@
+#!/bin/bash
+# Blocks commits that contain secrets. Prints file names only, never the secret.
+# Enable after cloning: git config core.hooksPath .githooks
+set -u
+fail=0
+
+patterns='AIza[0-9A-Za-z_-]{30,}'                                  # Google API
+patterns+='|AQ\.[0-9A-Za-z_-]{30,}'                                # Google API, newer format
+patterns+='|sb_secret_[0-9A-Za-z_-]{10,}|sbp_[0-9a-f]{30,}'        # Supabase
+patterns+='|eyJ[0-9A-Za-z_-]{15,}\.eyJ[0-9A-Za-z_-]{15,}\.'        # JWT
+patterns+='|nfp_[0-9A-Za-z]{30,}'                                  # Netlify
+patterns+='|gh[pousr]_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,}'
+patterns+='|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+patterns+='|(API_KEY|SECRET|SERVICE_ROLE_KEY|PASSWORD|TOKEN)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?[0-9A-Za-z_/+.-]{20,}'
+
+while IFS= read -r -d '' file; do
+  case "${file##*/}" in
+    .env.example) ;;
+    .env|.env.*) echo "Blocked: $file is a secrets file" >&2; fail=1; continue ;;
+  esac
+  if git diff --cached --no-ext-diff --no-color --text -U0 -- ":(literal)$file" \
+      | grep '^+' | grep -v '^+++ ' | LC_ALL=C grep -qE -e "$patterns"; then
+    echo "Blocked: possible secret in $file" >&2; fail=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [ "$fail" -ne 0 ]; then
+  echo "Commit cancelled. Move the secret to .env. If it was already exposed, replace it." >&2
+  exit 1
+fi
