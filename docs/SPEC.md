@@ -85,8 +85,11 @@ People shopping from a list sent over WhatsApp keep returning to the same aisle 
 | Classifying | The product appears at once, marked "Sorting" |
 | Classification failed | The product under "Unsorted", with a message and a retry |
 | No connection | A clear message, and editing is locked so nobody believes a change was saved |
-| A change was not saved | The change is taken back with a message, and products that failed to be added return to the add field |
-| The list cannot be opened | "Couldn't open the list" and a way to try again |
+| A change is not saved yet | It stays on screen and is sent again until it is saved. A yellow message counts what is waiting, and closing the page asks first **[Decided]** |
+| Checking for changes failed | The list stays, with a message that it may be out of date |
+| The server refuses a product, for example because the list is full | The reason, and the product returns to the add field |
+| The list cannot be opened | "Couldn't open the list". The page keeps trying |
+| The list was deleted while open | Its products stay on screen and can be moved to a new list **[Proposed]** |
 | Invalid link | "List not found" and an option to create a new one |
 
 ## 7. Architectural boundaries
@@ -99,7 +102,7 @@ People shopping from a list sent over WhatsApp keep returning to the same aisle 
 - The number of calls and the input length are capped.
 - A list is created with its first product, so visits alone leave no empty lists behind. **[Proposed]**
 - The list identifier is long and random. A list cannot be read from the database without its identifier.
-- Two edits to the same product: the last one is kept. **[Approved]**
+- Two edits to the same product: the last one is kept. **[Approved]** A stuck change is dropped by the database after 4 seconds, before it is sent again, so it is not written over a newer one.
 
 **Request path:** browser → server → save the product → Gemini → validate the answer → update the database → all open browsers.
 

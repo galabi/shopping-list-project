@@ -1,8 +1,14 @@
 import type { Change, Item } from "../shared/list.ts";
 
+/**
+ * missing, full and invalid are answers from our own server and final. failed is everything else, such as a
+ * weak connection, and worth trying again.
+ */
+export type ListErrorKind = "missing" | "full" | "invalid" | "failed";
+
 export class ListError extends Error {
-  readonly kind: "missing" | "full" | "failed";
-  constructor(kind: "missing" | "full" | "failed") {
+  readonly kind: ListErrorKind;
+  constructor(kind: ListErrorKind) {
     super(kind);
     this.kind = kind;
   }
@@ -15,21 +21,27 @@ export interface ListsApi {
   send(listId: string, change: Change): Promise<Item[]>;
 }
 
+/** Longer than the server lets the database work, so an attempt is over before the next one starts. */
 const TIMEOUT = 10_000;
 
 async function call<T>(method: string, path: string, body?: object): Promise<T> {
-  let response: Response;
+  let ok: boolean;
+  let answer: T & { error?: string };
   try {
-    response = await fetch(`/api/lists${path}`, {
+    const response = await fetch(`/api/lists${path}`, {
       method,
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT),
     });
-    if (response.ok) return (await response.json()) as T;
+    ok = response.ok;
+    answer = await response.json();
   } catch {
+    // No connection, too slow, or a page that is not ours, such as a hotel wifi sign-in.
     throw new ListError("failed");
   }
-  throw new ListError(response.status === 404 ? "missing" : response.status === 409 ? "full" : "failed");
+  if (ok) return answer;
+  const { error } = answer;
+  throw new ListError(error === "missing" || error === "full" || error === "invalid" ? error : "failed");
 }
 
 export const listsApi: ListsApi = {

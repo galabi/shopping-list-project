@@ -12,7 +12,7 @@ Step 2 of `docs/PLAN.md`: lists are saved and open by link, `/l/<id>`. No live u
 
 - `src/` is the browser, `server/` the API, `shared/` logic used by both, `supabase/migrations/` the tables.
 - Only `server/` talks to the database. `netlify/functions/api.ts` and `npm run dev` run the same API.
-- `src/list-store.ts` owns saving: changes show at once, are sent one at a time, and are taken back on failure.
+- `src/list-store.ts` owns saving: changes show at once, go one at a time in order, and are sent again until confirmed. Every change must be safe to send twice.
 - `npm run db:start` starts Supabase in Docker. `npm run dev` starts the site. Settings are in `.env`.
 - `npm run check` runs type check, lint, tests and build; run it before saying a change is done.
 - `npm run test:db` checks the real tables and permissions. It is not part of `check` or GitHub; run it after touching `supabase/` or `server/lists-db.ts`.

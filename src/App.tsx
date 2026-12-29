@@ -1,31 +1,37 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { DEPARTMENTS } from "../shared/departments.ts";
-import { type Change, groupByDepartment, neighbourOf } from "../shared/list.ts";
+import { type Change, groupByDepartment, type Item, neighbourOf } from "../shared/list.ts";
 import { AddProducts } from "./AddProducts.tsx";
 import { DepartmentSection } from "./DepartmentSection.tsx";
 import { ADD_FIELD_ID, optionsButtonId } from "./element-ids.ts";
+import { readPath } from "./list-path.ts";
 import { createListStore, type ListStore } from "./list-store.ts";
 import { listsApi } from "./lists-api.ts";
 import { NoConnection } from "./NoConnection.tsx";
 import { ProgressRing } from "./ProgressRing.tsx";
 import { useOnline } from "./use-online.ts";
 
-const LIST_PATH = /^\/l\/([^/]+)\/?$/;
-
 export function App() {
   const [store] = useState(() => {
-    const id = LIST_PATH.exec(window.location.pathname)?.[1] ?? null;
+    const path = readPath(window.location.pathname);
+    if (path.page === "missing") return null;
     // A new list gets its address with its first product, so visits alone leave no empty lists behind.
-    return createListStore(listsApi, id, (created) =>
+    return createListStore(listsApi, path.page === "list" ? path.id : null, (created) =>
       window.history.replaceState(null, "", `/l/${created}`),
     );
   });
-  const { status } = useSyncExternalStore(store.subscribe, store.getState);
+  return store ? <OpenList store={store} /> : <ListNotFound />;
+}
+
+function OpenList({ store }: { store: ListStore }) {
+  const { status, items, waiting } = useSyncExternalStore(store.subscribe, store.getState);
 
   useEffect(() => {
     // Phones sleep and lose signal in a store, so the list is fetched again whenever it may be stale.
     const refresh = () => {
-      if (document.visibilityState === "visible") void store.refresh();
+      if (document.visibilityState !== "visible") return;
+      store.refresh();
+      store.retryNow();
     };
     refresh();
     window.addEventListener("online", refresh);
@@ -36,7 +42,16 @@ export function App() {
     };
   }, [store]);
 
+  const unsaved = waiting > 0;
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
+
   if (status === "ready") return <List store={store} />;
+  if (status === "missing") return <ListNotFound items={items} onMove={store.moveToNewList} />;
   if (status === "loading") {
     return (
       <Message title="Shopping list">
@@ -44,22 +59,33 @@ export function App() {
       </Message>
     );
   }
-  if (status === "missing") {
+  return (
+    <Message title="Couldn't open the list">
+      <p>Check your connection. The page keeps trying by itself.</p>
+      <button className="action" onClick={store.retryNow}>
+        Try now
+      </button>
+    </Message>
+  );
+}
+
+function ListNotFound({ items = [], onMove }: { items?: Item[]; onMove?: () => void }) {
+  if (items.length > 0) {
     return (
-      <Message title="List not found">
-        <p>Check that you copied the whole link, or start a new list.</p>
-        <a className="action" href="/">
-          Create a new list
-        </a>
+      <Message title="This list was deleted">
+        <p>Its products are still here. Move them to a new list, then share the new link.</p>
+        <button className="action" onClick={onMove}>
+          Create a new list with {items.length === 1 ? "1 product" : `${items.length} products`}
+        </button>
       </Message>
     );
   }
   return (
-    <Message title="Couldn't open the list">
-      <p>The list is safe. Check your connection and try again.</p>
-      <button className="action" onClick={() => void store.retry()}>
-        Try again
-      </button>
+    <Message title="List not found">
+      <p>Check that you copied the whole link, or start a new list.</p>
+      <a className="action" href="/">
+        Create a new list
+      </a>
     </Message>
   );
 }
@@ -76,7 +102,7 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function List({ store }: { store: ListStore }) {
-  const { items, problem } = useSyncExternalStore(store.subscribe, store.getState);
+  const { items, draft, problem, trouble, waiting } = useSyncExternalStore(store.subscribe, store.getState);
   const online = useOnline();
   const left = items.filter((item) => !item.done).length;
   const groups = groupByDepartment(items, DEPARTMENTS);
@@ -94,7 +120,7 @@ function List({ store }: { store: ListStore }) {
       const neighbour = neighbourOf(groups, next.id);
       focusNext.current = neighbour ? optionsButtonId(neighbour.id) : ADD_FIELD_ID;
     }
-    void store.change(next);
+    store.change(next);
   }
 
   return (
@@ -118,12 +144,24 @@ function List({ store }: { store: ListStore }) {
       </header>
 
       <div className="bar">
-        <AddProducts count={items.length} locked={!online} onAdd={store.add} />
+        <AddProducts
+          count={items.length}
+          locked={!online}
+          text={draft}
+          refusal={problem}
+          onType={store.setDraft}
+          onAdd={store.add}
+        />
         {!online && <NoConnection />}
-        {online && problem && (
-          <p className="notice" role="alert">
-            {problem}
-          </p>
+        {trouble && (
+          <div className="notice soft" role="status">
+            <p>
+              {trouble === "outdated"
+                ? "Couldn't check for changes. This list may be out of date."
+                : `${waiting === 1 ? "1 change is" : `${waiting} changes are`} not saved yet. Keep this page open.`}
+            </p>
+            {online && <button onClick={store.retryNow}>Try now</button>}
+          </div>
         )}
       </div>
 

@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { DEPARTMENTS } from "../shared/departments.ts";
+import { LIST_ID } from "../shared/list-id.ts";
 import { MAX_ITEMS, MAX_NAME_LENGTH } from "../shared/list.ts";
 import type { ListsDb } from "./lists-db.ts";
 
 const MAX_BODY_LENGTH = 200_000;
-const LIST_ID = /^[A-Za-z0-9_-]{22}$/;
 
 const Products = z.object({
   products: z

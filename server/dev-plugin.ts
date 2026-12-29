@@ -11,9 +11,13 @@ export function devApi(): Plugin {
       const api = createApiFromEnv(loadEnv("development", server.config.root, ""));
       server.middlewares.use(async (request, response, next) => {
         if (!request.url?.startsWith("/api/")) return next();
-        const answer = await api(await toWebRequest(request));
-        response.writeHead(answer.status, Object.fromEntries(answer.headers));
-        response.end(await answer.text());
+        try {
+          const answer = await api(await toWebRequest(request));
+          response.writeHead(answer.status, Object.fromEntries(answer.headers));
+          response.end(await answer.text());
+        } catch (error) {
+          next(error);
+        }
       });
     },
   };

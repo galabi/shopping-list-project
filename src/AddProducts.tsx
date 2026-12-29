@@ -6,29 +6,29 @@ import { ADD_FIELD_ID } from "./element-ids.ts";
 interface Props {
   count: number;
   locked: boolean;
-  /** Resolves to whether the products were saved. */
-  onAdd: (names: string[]) => Promise<boolean>;
+  text: string;
+  /** Why the server refused the products that are back in the field. */
+  refusal: string | null;
+  onType: (text: string) => void;
+  onAdd: (names: string[]) => void;
 }
 
-export function AddProducts({ count, locked, onAdd }: Props) {
-  const [text, setText] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+export function AddProducts({ count, locked, text, refusal, onType, onAdd }: Props) {
+  const [mistake, setMistake] = useState<string | null>(null);
+  const problem = mistake ?? refusal;
   const field = useRef<HTMLTextAreaElement>(null);
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     const names = parseProducts(text);
     if (names.length === 0) return;
     const reason = whyNotAdd(count, names);
-    setProblem(reason);
+    setMistake(reason);
     // On a problem the text stays in the field, so a pasted list is not lost.
     if (reason) return;
-    setText("");
+    onType("");
+    onAdd(names);
     field.current?.focus();
-    if (!(await onAdd(names))) {
-      // Nothing typed may be lost: failed products return to the field, before anything typed since.
-      setText((typedSince) => [...names, typedSince].join("\n").trimEnd());
-    }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -56,8 +56,8 @@ export function AddProducts({ count, locked, onAdd }: Props) {
           value={text}
           disabled={locked}
           onChange={(event) => {
-            setText(event.target.value);
-            setProblem(null);
+            onType(event.target.value);
+            setMistake(null);
           }}
           onKeyDown={onKeyDown}
         />

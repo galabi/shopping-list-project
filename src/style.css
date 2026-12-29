@@ -49,6 +49,9 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .field button svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .field :disabled { opacity: 0.45; }
 .problem { padding: 8px 18px 0; color: var(--alert); font-size: 16px; }
+.notice.soft { display: flex; align-items: center; gap: 12px; background: var(--tag); color: var(--ink); }
+.notice.soft p { flex: 1; }
+.notice.soft button { flex: none; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--ink); color: #fff; font-weight: 600; }
 .notice { margin-top: 8px; padding: 12px 18px; border-radius: 16px; background: var(--alert); color: #fff; font-size: 16px; }
 
 .list { flex: 1; display: flex; flex-direction: column; padding-bottom: 40px; }

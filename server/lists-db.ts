@@ -22,6 +22,9 @@ interface ItemRow {
 
 export function supabaseListsDb(url: string, secretKey: string): ListsDb {
   const client = createClient(url, secretKey, {
+    // Together with the 4 second limit in the database, both calls of a request end before the browser
+    // gives up at 10 seconds and sends the change again.
+    db: { timeout: 4_500 },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   // Every statement names the list too, so an item id alone gives no access to another list.

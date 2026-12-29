@@ -1,148 +1,265 @@
-import { describe, expect, it, vi } from "vitest";
-import { changeList, type Item } from "../shared/list.ts";
-import { ListError, type ListsApi } from "./lists-api.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type Change, changeList, type Item, MAX_ITEMS } from "../shared/list.ts";
 import { createListStore } from "./list-store.ts";
+import { ListError, type ListsApi } from "./lists-api.ts";
 
-/** A server whose replies wait until the test releases or fails them. */
-function slowServer(initial: Item[] = []) {
-  let items = initial;
-  const waiting: { release: () => void; fail: (error: Error) => void; loseReply: () => void }[] = [];
-  const reply = <T,>(work: () => T) =>
-    new Promise<T>((resolve, reject) => {
-      waiting.push({
-        release: () => resolve(work()),
-        fail: reject,
-        loseReply: () => {
-          work();
-          reject(new ListError("failed"));
-        },
-      });
-    });
+type Mode = "ok" | "down" | "lose reply" | "missing" | "full" | "invalid" | "hang";
+
+/** A server that saves for real, and can fail in the ways a weak connection does. */
+function fakeServer(initial: Item[] = []) {
+  const server = { items: initial, mode: "ok" as Mode, sent: [] as Change[], created: 0 };
+  async function answer<T>(work: () => T): Promise<T> {
+    const { mode } = server;
+    if (mode === "hang") return new Promise(() => {});
+    if (mode === "down") throw new ListError("failed");
+    if (mode === "missing" || mode === "full" || mode === "invalid") throw new ListError(mode);
+    const result = work();
+    if (mode === "lose reply") throw new ListError("failed");
+    return result;
+  }
   const api: ListsApi = {
-    createList: vi.fn(() => reply(() => "new-list")),
-    load: vi.fn(() => reply(() => items)),
-    send: vi.fn((_id, change) => reply(() => (items = changeList(items, change)))),
+    createList: () => answer(() => `list-${(server.created += 1)}`),
+    load: () => answer(() => server.items),
+    send: (_id, change) =>
+      answer(() => {
+        server.sent.push(change);
+        // Like the database: an id that is already there is not added again.
+        const fresh = (id: string) => !server.items.some((item) => item.id === id);
+        server.items = changeList(
+          server.items,
+          change.type === "add" ? { ...change, products: change.products.filter(({ id }) => fresh(id)) } : change,
+        );
+        return server.items;
+      }),
   };
-  const settle = () => new Promise((resolve) => setTimeout(resolve));
-  return {
-    api,
-    setItems: (next: Item[]) => (items = next),
-    async next(how: "release" | "fail" | "loseReply" | "missing" = "release") {
-      await settle();
-      const request = waiting.shift();
-      if (!request) throw new Error("No request is waiting");
-      if (how === "fail") request.fail(new ListError("failed"));
-      else if (how === "missing") request.fail(new ListError("missing"));
-      else request[how]();
-      await settle();
-    },
-  };
+  return { server, api };
 }
-const item = (id: string, over: Partial<Item> = {}): Item => ({ id, name: id, placement: "Unsorted", placedBy: "nobody", done: false, ...over });
-const names = (store: { getState: () => { items: Item[] } }) => store.getState().items.map((i) => i.name);
 
-async function openStore(initial: Item[]) {
-  const server = slowServer(initial);
-  const store = createListStore(server.api, "list");
-  void store.refresh();
-  await server.next();
+const item = (id: string, over: Partial<Item> = {}): Item => ({ id, name: id, placement: "Unsorted", placedBy: "nobody", done: false, ...over });
+const names = (items: Item[]) => items.map(({ name }) => name);
+const soon = () => vi.advanceTimersByTimeAsync(0);
+const later = (seconds = 60) => vi.advanceTimersByTimeAsync(seconds * 1000);
+
+async function open(initial: Item[] = []) {
+  const { server, api } = fakeServer(initial);
+  const store = createListStore(api, "list");
+  store.refresh();
+  await soon();
   return { server, store };
 }
 
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
 describe("opening a list", () => {
   it("loads it", async () => {
-    const server = slowServer([item("milk")]);
-    const store = createListStore(server.api, "list");
-    expect(store.getState().status).toBe("loading");
-    void store.refresh();
-    await server.next();
-    expect(store.getState()).toMatchObject({ status: "ready", items: [item("milk")] });
+    const { store } = await open([item("milk")]);
+    expect(store.getState()).toMatchObject({ status: "ready", items: [item("milk")], trouble: null });
   });
 
-  it("tells a missing list apart from a server that cannot be reached", async () => {
-    for (const [how, status] of [["missing", "missing"], ["fail", "unreachable"]] as const) {
-      const server = slowServer();
-      const store = createListStore(server.api, "list");
-      void store.refresh();
-      await server.next(how);
-      expect(store.getState().status).toBe(status);
-    }
+  it("tells a missing list from a server that cannot be reached, and opens it once it can", async () => {
+    const { server, api } = fakeServer([item("milk")]);
+    server.mode = "down";
+    const store = createListStore(api, "list");
+    store.refresh();
+    await soon();
+    expect(store.getState().status).toBe("unreachable");
+    server.mode = "ok";
+    await later();
+    expect(store.getState().status).toBe("ready");
+
+    server.mode = "missing";
+    store.refresh();
+    await soon();
+    expect(store.getState().status).toBe("missing");
   });
 
-  it("keeps showing the list when a later refresh fails", async () => {
-    const { server, store } = await openStore([item("milk")]);
-    void store.refresh();
-    await server.next("fail");
-    expect(store.getState()).toMatchObject({ status: "ready", items: [item("milk")] });
+  it("keeps a list on screen when an update fails, but says it may be old, and keeps trying", async () => {
+    const { server, store } = await open([item("milk")]);
+    server.items = [...server.items, item("rice")];
+    server.mode = "down";
+    store.refresh();
+    await soon();
+    expect(store.getState()).toMatchObject({ status: "ready", items: [item("milk")], trouble: "outdated" });
+    server.mode = "ok";
+    await later();
+    expect(names(store.getState().items)).toEqual(["milk", "rice"]);
+    expect(store.getState().trouble).toBeNull();
   });
 });
 
 describe("a new list", () => {
   it("is created only when the first product is added", async () => {
-    const server = slowServer();
+    const { server, api } = fakeServer();
     const onCreated = vi.fn();
-    const store = createListStore(server.api, null, onCreated);
-    expect(store.getState()).toMatchObject({ status: "ready", items: [] });
-    expect(server.api.createList).not.toHaveBeenCalled();
-    const added = store.add(["milk"]);
-    expect(names(store)).toEqual(["milk"]);
-    await server.next();
-    expect(onCreated).toHaveBeenCalledWith("new-list");
-    await server.next();
-    expect(await added).toBe(true);
-    expect(names(store)).toEqual(["milk"]);
+    const store = createListStore(api, null, onCreated);
+    store.refresh();
+    await soon();
+    expect(server.created).toBe(0);
+    store.add(["milk"]);
+    await soon();
+    expect(onCreated).toHaveBeenCalledExactlyOnceWith("list-1");
+    expect(names(server.items)).toEqual(["milk"]);
+  });
+
+  it("is not created by checking a product whose add has not been saved", async () => {
+    const { server, api } = fakeServer();
+    server.mode = "down";
+    const store = createListStore(api, null);
+    store.add(["milk"]);
+    store.change({ type: "setDone", id: store.getState().items[0]!.id, done: true });
+    await later();
+    expect(server.created).toBe(0);
+    server.mode = "ok";
+    await later();
+    expect(server.created).toBe(1);
+    expect(server.items).toMatchObject([{ name: "milk", done: true }]);
   });
 });
 
-describe("changing a list", () => {
-  it("shows a change at once and sends changes one at a time, in order", async () => {
-    const { server, store } = await openStore([item("a"), item("b")]);
-    void store.change({ type: "setDone", id: "a", done: true });
-    void store.change({ type: "delete", id: "b" });
-    expect(store.getState().items).toEqual([item("a", { done: true })]);
-    await server.next();
-    // The first reply still contains b, but it must not flash back.
-    expect(store.getState().items).toEqual([item("a", { done: true })]);
-    await server.next();
-    expect(store.getState().items).toEqual([item("a", { done: true })]);
+describe("saving on a weak connection", () => {
+  it("shows a change at once and never flashes back while others wait", async () => {
+    const { store } = await open([item("a"), item("b")]);
+    const seen: string[] = [];
+    store.subscribe(() => seen.push(store.getState().items.map((i) => i.id + (i.done ? "x" : "")).join()));
+    store.change({ type: "setDone", id: "a", done: true });
+    store.change({ type: "delete", id: "b" });
+    await soon();
+    expect(new Set(seen)).toEqual(new Set(["ax,b", "ax"]));
   });
 
-  it("takes back a change that failed and says so", async () => {
-    const { server, store } = await openStore([item("a")]);
-    void store.change({ type: "delete", id: "a" });
-    expect(names(store)).toEqual([]);
-    await server.next("fail");
-    await server.next();
-    expect(names(store)).toEqual(["a"]);
-    expect(store.getState().problem).toMatch(/wasn't saved/);
-    void store.change({ type: "setDone", id: "a", done: true });
+  it("keeps a failed change on screen, counts it, and saves it when the server is back", async () => {
+    const { server, store } = await open([item("a")]);
+    server.mode = "down";
+    store.change({ type: "setDone", id: "a", done: true });
+    store.add(["milk"]);
+    await soon();
+    expect(store.getState()).toMatchObject({ trouble: "unsaved", waiting: 2 });
+    expect(store.getState().items).toMatchObject([{ id: "a", done: true }, { name: "milk" }]);
+    server.mode = "ok";
+    await later();
+    expect(store.getState()).toMatchObject({ trouble: null, waiting: 0 });
+    expect(server.items).toEqual(store.getState().items);
+  });
+
+  it("adds a product once when it was saved but the reply was lost", async () => {
+    const { server, store } = await open();
+    server.mode = "lose reply";
+    store.add(["milk"]);
+    await later();
+    server.mode = "ok";
+    await later();
+    expect(server.sent.length).toBeGreaterThan(1);
+    expect(names(server.items)).toEqual(["milk"]);
+    expect(names(store.getState().items)).toEqual(["milk"]);
+  });
+
+  it("does not ask to repeat a check that was saved", async () => {
+    const { server, store } = await open([item("a")]);
+    server.mode = "lose reply";
+    store.change({ type: "setDone", id: "a", done: true });
+    await soon();
+    server.mode = "ok";
+    await later();
+    expect(store.getState()).toMatchObject({ trouble: null, problem: null, items: [{ done: true }] });
+  });
+
+  it("saves changes in the order they were made, the last one last", async () => {
+    const { server, store } = await open([item("a")]);
+    server.mode = "down";
+    store.change({ type: "move", id: "a", department: "Frozen" });
+    store.change({ type: "move", id: "a", department: "Baby" });
+    await later();
+    server.mode = "ok";
+    await later();
+    expect(server.sent.map((c) => c.type === "move" && c.department)).toEqual(["Frozen", "Baby"]);
+    expect(server.items[0]!.placement).toBe("Baby");
+  });
+
+  it("says so when saving takes long, before it has failed", async () => {
+    const { server, store } = await open([item("a")]);
+    server.mode = "hang";
+    store.change({ type: "delete", id: "a" });
+    await later(1);
+    expect(store.getState()).toMatchObject({ trouble: null, waiting: 1 });
+    await later(3);
+    expect(store.getState().trouble).toBe("unsaved");
+  });
+
+  it("tries at once when asked to", async () => {
+    const { server, store } = await open([item("a")]);
+    server.mode = "down";
+    store.change({ type: "delete", id: "a" });
+    await later(120);
+    server.mode = "ok";
+    store.retryNow();
+    await soon();
+    expect(server.items).toEqual([]);
+    expect(store.getState().trouble).toBeNull();
+  });
+
+  it("shows what another person changed in the meantime", async () => {
+    const { server, store } = await open([item("a")]);
+    server.items = [...server.items, item("theirs")];
+    store.change({ type: "setDone", id: "a", done: true });
+    await soon();
+    expect(names(store.getState().items)).toEqual(["a", "theirs"]);
+  });
+});
+
+describe("changes the server refuses for good", () => {
+  it("returns the names to the field in order, before anything typed since", async () => {
+    const { server, store } = await open();
+    server.mode = "full";
+    store.add(["milk", "bread"]);
+    store.add(["rice"]);
+    store.setDraft("te ");
+    await soon();
+    expect(store.getState().draft).toBe("milk\nbread\nrice\nte ");
+    expect(store.getState().problem).toContain(String(MAX_ITEMS));
+    expect(store.getState()).toMatchObject({ items: [], waiting: 0, trouble: null });
+  });
+
+  it("names the product, drops changes that depended on it, and goes on", async () => {
+    const { server, store } = await open([item("a")]);
+    server.mode = "invalid";
+    store.add(["milk"]);
+    store.change({ type: "setDone", id: store.getState().items[1]!.id, done: true });
+    await soon();
+    server.mode = "ok";
+    store.change({ type: "setDone", id: "a", done: true });
+    expect(store.getState().problem).toContain("milk");
+    await soon();
+    expect(server.sent).toEqual([{ type: "setDone", id: "a", done: true }]);
+    store.setDraft("");
     expect(store.getState().problem).toBeNull();
   });
+});
 
-  it("reports a failed add, so the names can go back to the field", async () => {
-    const { server, store } = await openStore([]);
-    const added = store.add(["milk", "rice"]);
-    await server.next("fail");
-    await server.next();
-    expect(await added).toBe(false);
-    expect(names(store)).toEqual([]);
-  });
+describe("a list that was deleted while open", () => {
+  it("keeps every product, also unsaved ones, and can move them to a new list", async () => {
+    const { server, api } = fakeServer([item("a", { placement: "Frozen", placedBy: "person" }), item("b", { done: true })]);
+    const onCreated = vi.fn();
+    const store = createListStore(api, "list", onCreated);
+    store.refresh();
+    await soon();
+    server.mode = "missing";
+    store.add(["milk"]);
+    await soon();
+    expect(store.getState().status).toBe("missing");
+    expect(names(store.getState().items)).toEqual(["a", "b", "milk"]);
 
-  it("counts an add as saved when only the reply was lost", async () => {
-    const { server, store } = await openStore([]);
-    const added = store.add(["milk"]);
-    await server.next("loseReply");
-    await server.next();
-    expect(await added).toBe(true);
-    expect(names(store)).toEqual(["milk"]);
-    expect(store.getState().problem).toBeNull();
-  });
-
-  it("does not count another person's change as a failure", async () => {
-    const { server, store } = await openStore([item("a")]);
-    server.setItems([item("a"), item("theirs")]);
-    void store.change({ type: "setDone", id: "a", done: true });
-    await server.next();
-    expect(names(store)).toEqual(["a", "theirs"]);
+    server.mode = "ok";
+    const old = server.items.map(({ id }) => id);
+    server.items = [];
+    store.moveToNewList();
+    await soon();
+    expect(onCreated).toHaveBeenCalledWith("list-1");
+    expect(server.items).toMatchObject([
+      { name: "a", placement: "Frozen", done: false },
+      { name: "b", placement: "Unsorted", done: true },
+      { name: "milk" },
+    ]);
+    expect(server.items.some(({ id }) => old.includes(id))).toBe(false);
   });
 });
