@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { DEPARTMENTS } from "../shared/departments.ts";
 import type { Change, Item } from "../shared/list.ts";
+import { DepartmentIcon } from "./DepartmentIcon.tsx";
 
 interface Props {
   item: Item;
@@ -45,6 +46,7 @@ export function ProductMenu({ item, locked, onChange, onClose }: Props) {
             aria-current={department === item.placement || undefined}
             onClick={() => choose({ type: "move", id: item.id, department })}
           >
+            <DepartmentIcon placement={department} />
             {department}
           </button>
         ))}

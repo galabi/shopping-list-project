@@ -2,7 +2,8 @@ import { useReducer } from "react";
 import { DEPARTMENTS } from "../shared/departments.ts";
 import { changeList, groupByDepartment } from "../shared/list.ts";
 import { AddProducts } from "./AddProducts.tsx";
-import { DepartmentSign } from "./DepartmentSign.tsx";
+import { DepartmentSection } from "./DepartmentSection.tsx";
+import { ProgressRing } from "./ProgressRing.tsx";
 import { useOnline } from "./use-online.ts";
 
 /** The list lives in memory for now and is lost on refresh. The database replaces that next. */
@@ -14,18 +15,30 @@ export function App() {
   return (
     <div className="screen">
       <header className="top">
-        <h1>Shopping list</h1>
-        {items.length > 0 && (
-          <p role="status">{left > 0 ? `${left} left to pick up` : "Everything is picked up"}</p>
-        )}
-        <AddProducts
-          count={items.length}
-          locked={!online}
-          onAdd={(names) =>
-            change({ type: "add", products: names.map((name) => ({ id: newId(), name })) })
-          }
-        />
+        <div>
+          <h1>Shopping list</h1>
+          {items.length > 0 && (
+            <p role="status">
+              {left > 0 ? (
+                <>
+                  <span className="for-screen-readers">{left} </span>left to pick up
+                </>
+              ) : (
+                "Everything is picked up"
+              )}
+            </p>
+          )}
+        </div>
+        {items.length > 0 && <ProgressRing left={left} total={items.length} />}
       </header>
+
+      <AddProducts
+        count={items.length}
+        locked={!online}
+        onAdd={(names) =>
+          change({ type: "add", products: names.map((name) => ({ id: newId(), name })) })
+        }
+      />
 
       {!online && (
         <p className="notice" role="alert">
@@ -44,7 +57,7 @@ export function App() {
           </div>
         ) : (
           groupByDepartment(items, DEPARTMENTS).map((group) => (
-            <DepartmentSign key={group.placement} group={group} locked={!online} onChange={change} />
+            <DepartmentSection key={group.placement} group={group} locked={!online} onChange={change} />
           ))
         )}
       </main>

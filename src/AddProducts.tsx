@@ -36,25 +36,29 @@ export function AddProducts({ count, locked, onAdd }: Props) {
 
   return (
     <form className="add" onSubmit={submit}>
-      <textarea
-        ref={field}
-        dir="auto"
-        rows={1}
-        aria-label="Add products, one per line"
-        aria-describedby={problem ? "add-problem" : undefined}
-        placeholder="Add or paste products"
-        enterKeyHint="done"
-        value={text}
-        disabled={locked}
-        onChange={(event) => {
-          setText(event.target.value);
-          setProblem(null);
-        }}
-        onKeyDown={onKeyDown}
-      />
-      <button className="primary" disabled={locked}>
-        Add
-      </button>
+      <div className="field">
+        <textarea
+          ref={field}
+          dir="auto"
+          rows={1}
+          aria-label="Add products, one per line"
+          aria-describedby={problem ? "add-problem" : undefined}
+          placeholder="Add or paste products"
+          enterKeyHint="done"
+          value={text}
+          disabled={locked}
+          onChange={(event) => {
+            setText(event.target.value);
+            setProblem(null);
+          }}
+          onKeyDown={onKeyDown}
+        />
+        <button aria-label="Add" disabled={locked}>
+          <svg viewBox="0 0 18 18" aria-hidden="true">
+            <path d="M9 2v14M2 9h14" />
+          </svg>
+        </button>
+      </div>
       {problem && (
         <p id="add-problem" className="problem" role="alert">
           {problem}

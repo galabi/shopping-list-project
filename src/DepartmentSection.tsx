@@ -1,7 +1,9 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { UNSORTED } from "../shared/departments.ts";
 import type { Change, Group, Item } from "../shared/list.ts";
+import { DepartmentIcon } from "./DepartmentIcon.tsx";
 import { ProductMenu } from "./ProductMenu.tsx";
+import { useGlide } from "./use-glide.ts";
 
 interface Props {
   group: Group;
@@ -9,16 +11,24 @@ interface Props {
   onChange: (change: Change) => void;
 }
 
-export function DepartmentSign({ group, locked, onChange }: Props) {
+export function DepartmentSection({ group, locked, onChange }: Props) {
   const titleId = useId();
+  const rows = useRef<HTMLUListElement>(null);
+  useGlide(rows);
   const kind = group.placement === UNSORTED ? "unsorted" : group.left === 0 ? "done" : "";
   return (
     <section className={`department ${kind}`} aria-labelledby={titleId}>
-      <div className="sign">
+      <div className="heading">
+        <span className="badge">
+          <DepartmentIcon placement={group.placement} />
+        </span>
         <h2 id={titleId}>{group.placement}</h2>
-        <span>{group.left > 0 ? `${group.left} left` : "Done"}</span>
+        <span className="count">
+          {group.left > 0 ? group.left : "Done"}
+          {group.left > 0 && <span className="for-screen-readers"> left</span>}
+        </span>
       </div>
-      <ul>
+      <ul ref={rows}>
         {group.items.map((item) => (
           <ProductRow key={item.id} item={item} locked={locked} onChange={onChange} />
         ))}
