@@ -8,7 +8,7 @@ When requirements conflict, list order wins over sharing and over any other addi
 
 ## Current state
 
-Step 4 of `docs/PLAN.md` is built: lists are saved, open by link, `/l/<id>`, sorted by Gemini, updated live, shared, and their departments can be dragged. Next is the first deploy: hosted Supabase and Netlify. Results for every criterion go in `docs/EVIDENCE.md`.
+Step 4 of `docs/PLAN.md` is built: lists are saved, open by link, `/l/<id>`, sorted by Gemini, updated live, shared, and their departments can be dragged. Next is the first deploy, by `docs/DEPLOY.md`. Results for every criterion go in `docs/EVIDENCE.md`.
 
 - `src/` is the browser, `server/` the API, `shared/` logic used by both, `supabase/migrations/` the tables.
 - Only `server/` talks to the database. `netlify/functions/api.ts` and `npm run dev` run the same API.
