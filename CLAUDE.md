@@ -8,7 +8,7 @@ When requirements conflict, list order wins over sharing and over any other addi
 
 ## Current state
 
-Step 3 of `docs/PLAN.md`: lists are saved, open by link, `/l/<id>`, and are sorted by Gemini. D1 and D3 have not been run against the real Gemini yet. No live updates, share button or dragging yet. Hosted accounts are opened only before the first deploy.
+Step 3 of `docs/PLAN.md`: lists are saved, open by link, `/l/<id>`, and are sorted by Gemini. D1 and D3 passed against the real Gemini; results for every criterion go in `docs/EVIDENCE.md`. No live updates, share button or dragging yet. Hosted accounts are opened only before the first deploy.
 
 - `src/` is the browser, `server/` the API, `shared/` logic used by both, `supabase/migrations/` the tables.
 - Only `server/` talks to the database. `netlify/functions/api.ts` and `npm run dev` run the same API.
