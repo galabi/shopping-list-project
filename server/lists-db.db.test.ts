@@ -28,6 +28,7 @@ beforeEach(async () => {
 });
 afterAll(async () => {
   await admin.from("lists").delete().in("id", created);
+  await admin.from("gemini_calls").delete().eq("model", "db-test");
 });
 
 it("keeps the typed order, also across separate adds and later changes", async () => {
@@ -83,10 +84,61 @@ it("holds the limit when two phones add at the same moment", async () => {
   expect(await names(list)).toHaveLength(MAX_ITEMS * 0.75);
 });
 
+const claim = (id = list, dailyCalls = 1_000_000) => db.claimProducts(id, "db-test", dailyCalls);
+const done = (placements: { id: string; department: "Frozen" | null }[]) => ({ outcome: "ok" as const, duration: 5, placements });
+
+it("sorts products once, and does not ask again when Gemini was unsure", async () => {
+  const [peas, odd] = [product("peas"), product("???")];
+  expect(await claim()).toEqual({ status: "nothing" });
+  await db.addItems(list, [peas, odd]);
+  const first = await claim();
+  if (first.status !== "ok") throw new Error(first.status);
+  expect(first.products).toEqual([peas, odd]);
+  // A second phone must not pay for the same question.
+  expect(await claim()).toEqual({ status: "busy" });
+  await db.finishCall(list, first.call, [peas.id, odd.id], done([{ id: peas.id, department: "Frozen" }, { id: odd.id, department: null }]));
+  expect(await db.getItems(list)).toMatchObject([
+    { placement: "Frozen", placedBy: "gemini" },
+    { placement: "Unsorted", placedBy: "gemini" },
+  ]);
+  expect(await claim()).toEqual({ status: "nothing" });
+});
+
+it("saves a partial answer and lets the skipped product be asked about again", async () => {
+  const [peas, skipped] = [product("peas"), product("skipped")];
+  await db.addItems(list, [peas, skipped]);
+  const first = await claim();
+  if (first.status !== "ok") throw new Error(first.status);
+  await db.finishCall(list, first.call, [peas.id, skipped.id], { outcome: "bad_answer", duration: 5, placements: [{ id: peas.id, department: "Frozen" }] });
+  expect(await claim()).toMatchObject({ status: "ok", products: [skipped] });
+});
+
+it("lets a person win over an answer that arrives later (PLAN)", async () => {
+  const peas = product("peas");
+  await db.addItems(list, [peas]);
+  const first = await claim();
+  if (first.status !== "ok") throw new Error(first.status);
+  await db.move(list, peas.id, "Baby");
+  await db.finishCall(list, first.call, [peas.id], done([{ id: peas.id, department: "Frozen" }]));
+  expect(await db.getItems(list)).toMatchObject([{ placement: "Baby", placedBy: "person" }]);
+});
+
+it("frees products after a failure, 50 at a time, and stops at the daily limit", async () => {
+  await db.addItems(list, Array.from({ length: 60 }, (_, i) => product(`p${i}`)));
+  const first = await claim();
+  if (first.status !== "ok") throw new Error(first.status);
+  expect(first.products).toHaveLength(50);
+  const ids = first.products.map(({ id }) => id);
+  await db.finishCall(list, first.call, ids, { outcome: "rate_limit", duration: 1, placements: [] });
+  expect(await claim(list, 0)).toEqual({ status: "limit" });
+  expect(await claim()).toMatchObject({ status: "ok", products: first.products });
+  expect(await claim("A".repeat(22))).toEqual({ status: "missing" });
+});
+
 it("shows and gives nothing to the browser's public key (SPEC section 7)", async () => {
   await db.addItems(list, [product("private")]);
   const browser = createClient(url, env.SUPABASE_PUBLISHABLE_KEY!);
-  for (const table of ["lists", "items"]) {
+  for (const table of ["lists", "items", "gemini_calls"]) {
     const read = await browser.from(table).select();
     expect(read.data ?? []).toEqual([]);
     expect(read.error).not.toBeNull();

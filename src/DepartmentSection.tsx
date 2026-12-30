@@ -1,18 +1,20 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { UNSORTED } from "../shared/departments.ts";
-import type { Change, Group, Item } from "../shared/list.ts";
+import { type Change, type Group, type Item, needsSorting } from "../shared/list.ts";
 import { DepartmentIcon } from "./DepartmentIcon.tsx";
 import { optionsButtonId } from "./element-ids.ts";
-import { ProductMenu } from "./ProductMenu.tsx";
 import { useGlide } from "./use-glide.ts";
 
 interface Props {
   group: Group;
+  /** Products that sorting gave up on. Other products nobody has placed are being sorted. */
+  stuck: ReadonlySet<string>;
   locked: boolean;
   onChange: (change: Change) => void;
+  onOpenMenu: (itemId: string) => void;
 }
 
-export function DepartmentSection({ group, locked, onChange }: Props) {
+export function DepartmentSection({ group, stuck, locked, onChange, onOpenMenu }: Props) {
   const titleId = useId();
   const rows = useRef<HTMLUListElement>(null);
   useGlide(rows);
@@ -31,15 +33,26 @@ export function DepartmentSection({ group, locked, onChange }: Props) {
       </div>
       <ul ref={rows}>
         {group.items.map((item) => (
-          <ProductRow key={item.id} item={item} locked={locked} onChange={onChange} />
+          <ProductRow
+            key={item.id}
+            item={item}
+            sorting={needsSorting(item) && !stuck.has(item.id)}
+            locked={locked}
+            onChange={onChange}
+            onOpenMenu={onOpenMenu}
+          />
         ))}
       </ul>
     </section>
   );
 }
 
-function ProductRow({ item, locked, onChange }: { item: Item } & Omit<Props, "group">) {
-  const [menuOpen, setMenuOpen] = useState(false);
+interface RowProps extends Omit<Props, "group" | "stuck"> {
+  item: Item;
+  sorting: boolean;
+}
+
+function ProductRow({ item, sorting, locked, onChange, onOpenMenu }: RowProps) {
   return (
     <li>
       <label className="product">
@@ -50,6 +63,7 @@ function ProductRow({ item, locked, onChange }: { item: Item } & Omit<Props, "gr
           onChange={(event) => onChange({ type: "setDone", id: item.id, done: event.target.checked })}
         />
         <bdi>{item.name}</bdi>
+        {sorting && <span className="sorting">Sorting</span>}
       </label>
       <button
         id={optionsButtonId(item.id)}
@@ -57,7 +71,7 @@ function ProductRow({ item, locked, onChange }: { item: Item } & Omit<Props, "gr
         aria-label={`Options for ${item.name}`}
         aria-haspopup="dialog"
         disabled={locked}
-        onClick={() => setMenuOpen(true)}
+        onClick={() => onOpenMenu(item.id)}
       >
         <svg viewBox="0 0 18 18" aria-hidden="true">
           <circle cx="3" cy="9" r="1.8" />
@@ -65,9 +79,6 @@ function ProductRow({ item, locked, onChange }: { item: Item } & Omit<Props, "gr
           <circle cx="15" cy="9" r="1.8" />
         </svg>
       </button>
-      {menuOpen && (
-        <ProductMenu item={item} locked={locked} onChange={onChange} onClose={() => setMenuOpen(false)} />
-      )}
     </li>
   );
 }

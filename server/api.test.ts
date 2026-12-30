@@ -27,6 +27,8 @@ function memoryDb() {
     setDone: (list, id, done) => apply(list, { type: "setDone", id, done }),
     move: (list, id, department) => apply(list, { type: "move", id, department }),
     deleteItem: (list, id) => apply(list, { type: "delete", id }),
+    claimProducts: async () => ({ status: "nothing" }),
+    finishCall: async () => {},
   };
   return { db, lists };
 }
@@ -36,7 +38,7 @@ let lists: Map<string, Item[]>;
 let api: (request: Request) => Promise<Response>;
 beforeEach(() => {
   ({ db, lists } = memoryDb());
-  api = createApi(() => db);
+  api = createApi(() => db, async (_db, id) => (lists.has(id) ? "busy" : "missing"));
 });
 
 async function call(method: string, path: string, body?: unknown) {
@@ -120,6 +122,11 @@ describe("products", () => {
   });
 });
 
+it("sorts a list on request and passes the outcome on", async () => {
+  expect(await call("POST", `/lists/${await newList()}/sort`)).toMatchObject({ status: 200, body: { outcome: "busy" } });
+  expect((await call("POST", `/lists/${"A".repeat(22)}/sort`)).status).toBe(404);
+});
+
 describe("input that does not fit", () => {
   it.each([
     ["not JSON", "{"],
@@ -153,7 +160,7 @@ it("reports a database failure without leaking its details", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   const broken = createApi(() => {
     throw new Error("password=hunter2");
-  });
+  }, async () => "done");
   const response = await broken(new Request("http://site/api/lists", { method: "POST" }));
   expect(response.status).toBe(500);
   expect(await response.text()).toBe('{"error":"failed"}');

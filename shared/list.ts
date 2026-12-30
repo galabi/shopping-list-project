@@ -12,6 +12,12 @@ export interface Item {
   done: boolean;
 }
 
+/** Not looked at yet. After Gemini was unsure a product is Unsorted too, but is not asked about again. */
+export const needsSorting = (item: Item) => item.placement === UNSORTED && item.placedBy === "nobody";
+
+/** busy: another phone's request is already asking about the same products. limit: no more calls today. */
+export type SortOutcome = "done" | "nothing" | "busy" | "failed" | "limit";
+
 export type Change =
   | { type: "add"; products: { id: string; name: string }[] }
   | { type: "setDone"; id: string; done: boolean }

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { DEPARTMENTS } from "../shared/departments.ts";
 import { LIST_ID } from "../shared/list-id.ts";
-import { MAX_ITEMS, MAX_NAME_LENGTH } from "../shared/list.ts";
+import { MAX_ITEMS, MAX_NAME_LENGTH, type SortOutcome } from "../shared/list.ts";
 import type { ListsDb } from "./lists-db.ts";
 
 const MAX_BODY_LENGTH = 200_000;
@@ -39,10 +39,10 @@ class Refusal extends Error {
 }
 
 /** Every change answers with the whole list, so a phone is corrected by each reply it gets. */
-export function createApi(getDb: () => ListsDb) {
+export function createApi(getDb: () => ListsDb, sort: (db: ListsDb, listId: string) => Promise<SortOutcome | "missing">) {
   return async function api(request: Request): Promise<Response> {
     try {
-      return json(200, await handle(getDb(), request));
+      return json(200, await handle(getDb(), sort, request));
     } catch (error) {
       if (error instanceof Refusal) return json(error.status, { error: error.message });
       console.error("API failure", error);
@@ -51,7 +51,7 @@ export function createApi(getDb: () => ListsDb) {
   };
 }
 
-async function handle(db: ListsDb, request: Request): Promise<object> {
+async function handle(db: ListsDb, sort: Parameters<typeof createApi>[1], request: Request): Promise<object> {
   const [, root, listId, items, itemId, ...rest] = new URL(request.url).pathname.split("/").slice(1);
   const route = `${request.method} ${[root, listId && ":list", items, itemId && ":item", ...rest].filter(Boolean).join("/")}`;
 
@@ -82,6 +82,11 @@ async function handle(db: ListsDb, request: Request): Promise<object> {
     case "DELETE lists/:list/items/:item":
       await db.deleteItem(listId, readItemId(itemId));
       break;
+    case "POST lists/:list/sort": {
+      const outcome = await sort(db, listId);
+      if (outcome === "missing") throw new Refusal(404, "missing");
+      return { outcome };
+    }
     default:
       throw new Refusal(404, "missing");
   }

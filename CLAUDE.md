@@ -8,7 +8,7 @@ When requirements conflict, list order wins over sharing and over any other addi
 
 ## Current state
 
-Step 2 of `docs/PLAN.md`: lists are saved and open by link, `/l/<id>`. No live updates, share button, dragging or Gemini yet. Hosted accounts are opened only before the first deploy.
+Step 3 of `docs/PLAN.md`: lists are saved, open by link, `/l/<id>`, and are sorted by Gemini. D1 and D3 passed against the real Gemini; results for every criterion go in `docs/EVIDENCE.md`. No live updates, share button or dragging yet. Hosted accounts are opened only before the first deploy.
 
 - `src/` is the browser, `server/` the API, `shared/` logic used by both, `supabase/migrations/` the tables.
 - Only `server/` talks to the database. `netlify/functions/api.ts` and `npm run dev` run the same API.
@@ -16,6 +16,8 @@ Step 2 of `docs/PLAN.md`: lists are saved and open by link, `/l/<id>`. No live u
 - `npm run db:start` starts Supabase in Docker. `npm run dev` starts the site. Settings are in `.env`.
 - `npm run check` runs type check, lint, tests and build; run it before saying a change is done.
 - `npm run test:db` checks the real tables and permissions. It is not part of `check` or GitHub; run it after touching `supabase/` or `server/lists-db.ts`.
+- `server/gemini.ts` holds the prompt. After changing it or the model, ask the owner to approve `npm run test:gemini`: three real calls that check D1 and D3.
+- Unsorted with `placedBy: "nobody"` means not asked yet; with `"gemini"` it means Gemini said it was unsure, and it is not asked again. A product Gemini skipped stays `"nobody"`.
 - Change tables only with a new migration file. `npm run db:reset` deletes all local lists.
 
 ## Language

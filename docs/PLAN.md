@@ -28,7 +28,7 @@ One agent, one branch per step, in order. The owner reads and merges each step b
 
 - `lists`: random id (128 bits or more), department order, created time
 - `items`: id, list, name, department, who set it (nobody, Gemini or a person), checked, created time
-- `gemini_calls`: time, model, tokens, duration, outcome. Used for the daily cap and as the audit trail; no product names
+- `gemini_calls`: time, model, number of products, tokens, duration, outcome. Used for the daily cap and as the audit trail; no product names
 
 ### Limits [Approved]
 

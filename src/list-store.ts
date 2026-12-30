@@ -1,4 +1,4 @@
-import { type Change, changeList, type Item, MAX_ITEMS } from "../shared/list.ts";
+import { type Change, changeList, type Item, MAX_ITEMS, needsSorting } from "../shared/list.ts";
 import { ListError, type ListsApi } from "./lists-api.ts";
 import { newId } from "./new-id.ts";
 
@@ -9,6 +9,10 @@ export interface ListState {
   waiting: number;
   /** Why the shopper should not fully trust the screen right now. */
   trouble: "unsaved" | "outdated" | null;
+  /** limit: Gemini may not be asked again today. */
+  sorting: "idle" | "working" | "failed" | "limit";
+  /** Unplaced products the last attempt gave up on. */
+  stuck: ReadonlySet<string>;
   /** The text in the add field. It lives here so refused products can return to it. */
   draft: string;
   /** Words about a change the server refused for good. */
@@ -21,6 +25,10 @@ const FIRST_PAUSE = 2_000;
 const LONGEST_PAUSE = 15_000;
 /** How long a save may take before the shopper is told about it. */
 const SLOW = 3_000;
+const SORT_PAUSE = 2_000;
+const BUSY_PAUSE = 5_000;
+/** Longer than the 30 seconds after which the server takes products back from a request that died. */
+const BUSY_CHECKS = 8;
 
 /**
  * Shows every change at once and keeps sending it until the server confirms it. The screen is always the
@@ -39,13 +47,17 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
     items: [],
     waiting: 0,
     trouble: null,
+    sorting: "idle",
+    stuck: new Set(),
     draft: "",
     problem: null,
   };
   let endPause = () => {};
+  let sortRun = 0;
+  const onAnswer: (() => void)[] = [];
   const listeners = new Set<() => void>();
 
-  function show(next: Partial<Pick<ListState, "status" | "trouble" | "problem">> = {}) {
+  function show(next: Partial<Pick<ListState, "status" | "trouble" | "sorting" | "stuck" | "problem">> = {}) {
     state = {
       ...state,
       ...next,
@@ -72,6 +84,75 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
     // Every reply is the whole current list, so a saved change is a refresh too.
     wantsRefresh = false;
     show({ status: "ready", ...(waiting.length === 0 && { trouble: null }) });
+    for (const resolve of onAnswer.splice(0)) resolve();
+    sortWhenNeeded();
+  }
+
+  const pauseFor = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
+
+  const unplaced = () => saved.filter(needsSorting).map(({ id }) => id);
+
+  /**
+   * Starts sorting for products that were not tried yet. A failure holds until something new arrives or
+   * the shopper asks. Changes go first: one of them may be the department a person has just chosen.
+   */
+  function sortWhenNeeded() {
+    if (state.sorting === "working") return;
+    const ids = unplaced();
+    if (ids.length === 0 && state.sorting !== "idle") show({ sorting: "idle" });
+    if (waiting.length === 0 && ids.some((id) => !state.stuck.has(id))) void sort();
+  }
+
+  /**
+   * Runs beside saving, so checking products never waits for Gemini. Its result is read through a refresh,
+   * which takes its turn among the changes and so cannot bring back an older list.
+   */
+  async function sort() {
+    if (state.sorting === "working" || !listId) return;
+    const run = ++sortRun;
+    show({ sorting: "working", stuck: new Set() });
+    const { sorting, asked } = await askUntilSorted(listId, () => run === sortRun);
+    if (run !== sortRun) return;
+    const left = new Set(unplaced());
+    show({ sorting, stuck: new Set(asked.filter((id) => left.has(id))) });
+    // Products saved during the last question were not part of it.
+    sortWhenNeeded();
+  }
+
+  async function askUntilSorted(id: string, isCurrent: () => boolean) {
+    let failures = 0;
+    let busy = 0;
+    let asked: string[] = [];
+    while (isCurrent() && state.status === "ready" && unplaced().length > 0) {
+      asked = unplaced();
+      const outcome = await api.sort(id);
+      if (!isCurrent()) break;
+      if (outcome === "limit") return { sorting: "limit" as const, asked };
+      // Also after a failure: part of the products may be sorted, or the list may have been deleted.
+      const answered = new Promise<void>((resolve) => onAnswer.push(resolve));
+      refresh();
+      await answered;
+      // The server has nothing left to sort, so asking again could only go round in circles.
+      if (outcome === "nothing") break;
+      if (outcome === "done") {
+        // Each batch of a long list gets its own second try.
+        failures = 0;
+        busy = 0;
+      } else if (outcome === "busy") {
+        if (++busy === BUSY_CHECKS) return { sorting: "failed" as const, asked };
+        await pauseFor(BUSY_PAUSE);
+        refresh();
+      } else {
+        if (++failures === 2) return { sorting: "failed" as const, asked };
+        await pauseFor(SORT_PAUSE);
+      }
+    }
+    return { sorting: "idle" as const, asked };
+  }
+
+  function refresh() {
+    wantsRefresh = true;
+    void work();
   }
 
   async function work() {
@@ -90,7 +171,9 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
           saved = waiting.reduce(changeList, saved);
           waiting = [];
           wantsRefresh = false;
-          show({ status: "missing", trouble: null });
+          sortRun += 1;
+          show({ status: "missing", trouble: null, sorting: "idle", stuck: new Set() });
+          for (const resolve of onAnswer.splice(0)) resolve();
         } else if (kind !== "failed" && waiting.length > 0) {
           refuse(waiting[0]!, kind);
         } else {
@@ -156,10 +239,13 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
       typed = text;
       show({ problem: null });
     },
+    /** The shopper opened the list or came back to it. */
     refresh() {
-      wantsRefresh = true;
-      void work();
+      // By now another day may have begun, so a used-up limit is worth asking about again.
+      if (state.sorting === "idle" || state.sorting === "limit") show({ stuck: new Set() });
+      refresh();
     },
+    sortAgain: () => void sort(),
     retryNow: () => endPause(),
     /** After the list was deleted: a new list with everything that was on screen. */
     moveToNewList() {

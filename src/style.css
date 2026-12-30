@@ -93,6 +93,8 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .product input:checked::before { opacity: 1; transform: rotate(45deg); }
 .product bdi { min-width: 0; overflow-wrap: anywhere; transition: color 0.2s; }
 .product input:checked + bdi { color: var(--soft); }
+.sorting { flex: none; margin-left: auto; color: var(--soft); font-size: 15px; animation: breathe 1.4s ease-in-out infinite alternate; }
+@keyframes breathe { from { opacity: 0.45; } }
 .product:has(:disabled) { cursor: not-allowed; }
 .product input:disabled, .more:disabled { opacity: 0.45; }
 .more { flex: none; width: 48px; min-height: 54px; color: var(--soft); }
