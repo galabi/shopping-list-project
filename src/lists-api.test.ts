@@ -28,6 +28,8 @@ it("reads how sorting went, and any trouble on the way as failed", async () => {
   expect(await listsApi.sort("L")).toBe("limit");
   answer(502, "<h1>Bad gateway</h1>");
   expect(await listsApi.sort("L")).toBe("failed");
+  answer(404, '{"error":"missing"}');
+  expect(await listsApi.sort("L")).toBe("missing");
 });
 
 it("sends each change to its own address", async () => {

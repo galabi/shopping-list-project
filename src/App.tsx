@@ -8,6 +8,7 @@ import { readPath } from "./list-path.ts";
 import { createListStore, type ListStore } from "./list-store.ts";
 import { listsApi } from "./lists-api.ts";
 import { NoConnection } from "./NoConnection.tsx";
+import { ProductMenu } from "./ProductMenu.tsx";
 import { ProgressRing } from "./ProgressRing.tsx";
 import { useOnline } from "./use-online.ts";
 
@@ -102,10 +103,12 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function List({ store }: { store: ListStore }) {
-  const { items, draft, problem, sorting, trouble, waiting } = useSyncExternalStore(store.subscribe, store.getState);
+  const { items, draft, problem, sorting, stuck, trouble, waiting } = useSyncExternalStore(store.subscribe, store.getState);
   const online = useOnline();
   const left = items.filter((item) => !item.done).length;
-  const unsorted = items.filter(needsSorting).length;
+  const unsorted = items.filter((item) => needsSorting(item) && stuck.has(item.id)).length;
+  const [menuItemId, setMenuItemId] = useState<string | null>(null);
+  const menuItem = items.find((item) => item.id === menuItemId);
   const groups = groupByDepartment(items, DEPARTMENTS);
   const focusNext = useRef<string | null>(null);
 
@@ -114,6 +117,16 @@ function List({ store }: { store: ListStore }) {
     document.getElementById(focusNext.current)?.focus({ preventScroll: true });
     focusNext.current = null;
   }, [items]);
+
+  function closeMenu() {
+    // The browser returns focus to the button that opened the menu, unless sorting has replaced that row.
+    // At this moment the lost focus is on the page itself or still inside the closed menu.
+    const lost = document.activeElement === document.body || document.activeElement?.closest("dialog");
+    if (menuItemId && lost) {
+      document.getElementById(optionsButtonId(menuItemId))?.focus({ preventScroll: true });
+    }
+    setMenuItemId(null);
+  }
 
   /** A moved or deleted row takes the focused button with it, so focus continues at its neighbour. */
   function changeFromRow(next: Change) {
@@ -187,10 +200,28 @@ function List({ store }: { store: ListStore }) {
           </div>
         ) : (
           groups.map((group) => (
-            <DepartmentSection key={group.placement} group={group} sorting={sorting === "working"} locked={!online} onChange={changeFromRow} />
+            <DepartmentSection
+              key={group.placement}
+              group={group}
+              stuck={stuck}
+              locked={!online}
+              onChange={changeFromRow}
+              onOpenMenu={setMenuItemId}
+            />
           ))
         )}
       </main>
+
+      {/* Outside the departments, so it stays open when sorting moves its product to another one. */}
+      {menuItem && (
+        <ProductMenu
+          key={menuItem.id}
+          item={menuItem}
+          locked={!online}
+          onChange={changeFromRow}
+          onClose={closeMenu}
+        />
+      )}
     </div>
   );
 }

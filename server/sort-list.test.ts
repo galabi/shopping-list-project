@@ -9,7 +9,7 @@ function setup(claim: Claim, classify: Classifier) {
   const db = { claimProducts: async () => claim, finishCall: finish } as unknown as ListsDb;
   return { finish, run: () => sortList(db, classify, "test-model", 100, "list") };
 }
-const good: Classifier = async () => ({ departments: ["Dairy & Eggs", null], tokens: { input: 1, output: 2 } });
+const good: Classifier = async () => ({ departments: ["Dairy & Eggs", "Unsorted"], tokens: { input: 1, output: 2 } });
 
 it("saves the departments and what the call used", async () => {
   const { finish, run } = setup({ status: "ok", call: 7, products }, good);
@@ -26,6 +26,19 @@ it("releases the products and records the reason when Gemini fails", async () =>
   const { finish, run } = setup({ status: "ok", call: 7, products }, async () => Promise.reject(new ClassifyError("timeout")));
   expect(await run()).toBe("failed");
   expect(finish).toHaveBeenCalledWith("list", 7, ["a", "b"], expect.objectContaining({ outcome: "timeout", placements: [] }));
+});
+
+it("saves what was answered, and reports a failure for products that were skipped", async () => {
+  const { finish, run } = setup({ status: "ok", call: 7, products }, async () => ({ departments: ["Dairy & Eggs", null], tokens: { input: 1, output: 2 } }));
+  expect(await run()).toBe("failed");
+  expect(finish).toHaveBeenCalledWith("list", 7, ["a", "b"], expect.objectContaining({ outcome: "bad_answer", placements: [{ id: "a", department: "Dairy & Eggs" }] }));
+});
+
+it("asks for another try when only the minute limit was reached", async () => {
+  const tokens = { input: 3, output: 4 };
+  const { finish, run } = setup({ status: "ok", call: 7, products }, async () => Promise.reject(new ClassifyError("rate_limit", "", tokens)));
+  expect(await run()).toBe("failed");
+  expect(finish).toHaveBeenCalledWith("list", 7, ["a", "b"], expect.objectContaining({ outcome: "rate_limit", tokens }));
 });
 
 it.each(["nothing", "busy", "limit", "missing"] as const)("does not call Gemini when the claim says %s", async (status) => {

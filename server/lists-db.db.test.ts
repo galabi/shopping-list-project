@@ -104,6 +104,15 @@ it("sorts products once, and does not ask again when Gemini was unsure", async (
   expect(await claim()).toEqual({ status: "nothing" });
 });
 
+it("saves a partial answer and lets the skipped product be asked about again", async () => {
+  const [peas, skipped] = [product("peas"), product("skipped")];
+  await db.addItems(list, [peas, skipped]);
+  const first = await claim();
+  if (first.status !== "ok") throw new Error(first.status);
+  await db.finishCall(list, first.call, [peas.id, skipped.id], { outcome: "bad_answer", duration: 5, placements: [{ id: peas.id, department: "Frozen" }] });
+  expect(await claim()).toMatchObject({ status: "ok", products: [skipped] });
+});
+
 it("lets a person win over an answer that arrives later (PLAN)", async () => {
   const peas = product("peas");
   await db.addItems(list, [peas]);
@@ -120,7 +129,7 @@ it("frees products after a failure, 50 at a time, and stops at the daily limit",
   if (first.status !== "ok") throw new Error(first.status);
   expect(first.products).toHaveLength(50);
   const ids = first.products.map(({ id }) => id);
-  await db.finishCall(list, first.call, ids, { outcome: "timeout", duration: 1, placements: [] });
+  await db.finishCall(list, first.call, ids, { outcome: "rate_limit", duration: 1, placements: [] });
   expect(await claim(list, 0)).toEqual({ status: "limit" });
   expect(await claim()).toMatchObject({ status: "ok", products: first.products });
   expect(await claim("A".repeat(22))).toEqual({ status: "missing" });

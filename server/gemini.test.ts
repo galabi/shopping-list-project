@@ -25,7 +25,7 @@ it("matches answers to products by number, not by order", async () => {
   });
 });
 
-it("leaves a product without a department when the answer cannot be used (SPEC section 7)", async () => {
+it("tells an unsure answer from a missing or unusable one", async () => {
   const { classify } = setup(
     answer(
       { number: 1, department: "Aisle 7" },
@@ -37,7 +37,7 @@ it("leaves a product without a department when the answer cannot be used (SPEC s
       null,
     ),
   );
-  expect((await classify(["a", "b", "skipped", "d", "e"])).departments).toEqual([null, null, null, "Baby", null]);
+  expect((await classify(["a", "b", "skipped", "d", "e"])).departments).toEqual([null, "Unsorted", null, "Baby", null]);
 });
 
 it.each([
@@ -46,12 +46,17 @@ it.each([
   ["an answer cut off", () => reply('{"products":[', { status: "incomplete" }), "bad_answer"],
   ["no text at all", () => new Response('{"status":"completed","steps":[]}'), "bad_answer"],
   ["a page that is not JSON", () => new Response("<h1>Hello</h1>"), "bad_answer"],
-  ["the quota used up", () => new Response("{}", { status: 429 }), "quota"],
+  ["the daily quota used up", () => new Response('{"error":{"code":"quota_exceeded"}}', { status: 429 }), "quota"],
+  ["too many requests this minute", () => new Response('{"error":{"code":"rate_limit_exceeded"}}', { status: 429 }), "rate_limit"],
   ["an overloaded service", () => new Response("{}", { status: 503 }), "error"],
   ["a refused key", () => new Response("{}", { status: 403 }), "error"],
   ["a broken connection", () => Promise.reject(new TypeError("network")), "error"],
 ])("fails on %s", async (_, response, outcome) => {
   await expect(setup(response).classify(["milk"])).rejects.toMatchObject({ outcome });
+});
+
+it("reports the tokens of an answer it could not use, because they were paid for", async () => {
+  await expect(setup(() => reply("prose")).classify(["milk"])).rejects.toMatchObject({ tokens: { input: 210, output: 35 } });
 });
 
 it("gives up on a slow answer", async () => {

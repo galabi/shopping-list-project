@@ -1,5 +1,5 @@
 import { createApi } from "./api.ts";
-import { type Classifier, geminiClassifier } from "./gemini.ts";
+import { geminiClassifier } from "./gemini.ts";
 import { type ListsDb, supabaseListsDb } from "./lists-db.ts";
 import { sortList } from "./sort-list.ts";
 
@@ -12,13 +12,21 @@ const DEFAULT_DAILY_CALLS = 100;
 export function createApiFromEnv(env: Env) {
   let db: ListsDb | undefined;
   const model = env.GEMINI_MODEL || DEFAULT_MODEL;
-  const dailyCalls = Number(env.GEMINI_DAILY_CALLS) || DEFAULT_DAILY_CALLS;
-  // Read only when sorting, so the list keeps working when the key is missing.
-  const classify: Classifier = async (names) => geminiClassifier({ key: need(env, "GEMINI_API_KEY"), model })(names);
   return createApi(
     () => (db ??= supabaseListsDb(need(env, "SUPABASE_URL"), need(env, "SUPABASE_SECRET_KEY"))),
-    (lists, listId) => sortList(lists, classify, model, dailyCalls, listId),
+    // Settings are read before a call is counted, and only when sorting, so the list works without them.
+    async (lists, listId) => {
+      const classify = geminiClassifier({ key: need(env, "GEMINI_API_KEY"), model });
+      return sortList(lists, classify, model, readDailyCalls(env.GEMINI_DAILY_CALLS), listId);
+    },
   );
+}
+
+/** 0 turns sorting off. A value that is not a whole number is refused, not replaced by a guess. */
+export function readDailyCalls(value: string | undefined): number {
+  if (!value) return DEFAULT_DAILY_CALLS;
+  if (!/^\d+$/.test(value)) throw new Error("GEMINI_DAILY_CALLS must be a whole number, 0 or more.");
+  return Number(value);
 }
 
 function need(env: Env, name: string): string {

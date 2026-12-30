@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { type Department, toPlacement } from "../shared/departments.ts";
 import { type Item, MAX_ITEMS } from "../shared/list.ts";
+import type { ClassifyError } from "./gemini.ts";
 
 export interface ListsDb {
   createList(id: string): Promise<void>;
@@ -21,9 +22,10 @@ export type Claim =
   | { status: "missing" | "nothing" | "busy" | "limit" };
 
 export interface CallResult {
-  outcome: "ok" | "timeout" | "quota" | "bad_answer" | "error";
+  outcome: "ok" | ClassifyError["outcome"];
   duration: number;
   tokens?: { input: number; output: number };
+  /** A null department means Gemini was unsure. Products left out can be asked about again. */
   placements: { id: string; department: Department | null }[];
 }
 

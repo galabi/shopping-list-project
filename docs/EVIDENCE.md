@@ -24,9 +24,9 @@ The real shopping trip (D7) is the fairer test.
 
 ## D4: Gemini fails
 
-**Run:** `npm test` (122 tests) and `npm run test:db` (10 tests) on 2026-12-30, with simulated replies.
+**Run:** `npm test` (143 tests) and `npm run test:db` (11 tests) on 2026-12-30, with simulated replies.
 
-A timeout, prose instead of JSON, an unknown department, a skipped product, a cut-off answer, a used-up quota and a broken connection all leave every product in the list. Prose was also tried in the browser: the product stayed under Unsorted, with a message and a retry.
+A timeout, prose instead of JSON, an unknown department, a skipped product, a cut-off answer, a used-up quota and a broken connection all leave every product in the list. When only some products are answered, those are sorted and the rest are shown as a failure. Prose was also tried in the browser: the product stayed under Unsorted, with a message and a retry.
 
 ## Not checked yet
 

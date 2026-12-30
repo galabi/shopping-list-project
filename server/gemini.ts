@@ -1,18 +1,26 @@
 import { z } from "zod";
-import { DEPARTMENTS, type Department, toPlacement, UNSORTED } from "../shared/departments.ts";
+import { DEPARTMENTS, type Placement, toPlacement, UNSORTED } from "../shared/departments.ts";
 
 export interface Classification {
-  /** One entry per name, in the same order. Null when Gemini was unsure or its answer was unusable. */
-  departments: (Department | null)[];
-  tokens: { input: number; output: number };
+  /** One entry per name, in the same order. Unsorted: Gemini was unsure. Null: no usable answer. */
+  departments: (Placement | null)[];
+  tokens: Tokens;
+}
+export interface Tokens {
+  input: number;
+  output: number;
 }
 export type Classifier = (names: string[]) => Promise<Classification>;
 
 export class ClassifyError extends Error {
-  readonly outcome: "timeout" | "quota" | "bad_answer" | "error";
-  constructor(outcome: ClassifyError["outcome"], detail = "") {
+  /** quota: none left today. rate_limit: too many in one minute, so worth another try. */
+  readonly outcome: "timeout" | "quota" | "rate_limit" | "bad_answer" | "error";
+  /** What an unusable answer cost. */
+  readonly tokens?: Tokens;
+  constructor(outcome: ClassifyError["outcome"], detail = "", tokens?: Tokens) {
     super(`${outcome} ${detail}`.trim());
     this.outcome = outcome;
+    this.tokens = tokens;
   }
 }
 
@@ -96,7 +104,10 @@ export function geminiClassifier({ key, model, timeout = 10_000, fetch = globalT
       const slow = error instanceof Error && error.name === "TimeoutError";
       throw new ClassifyError(slow ? "timeout" : "error", String(error));
     }
-    if (status === 429) throw new ClassifyError("quota", text.slice(0, 500));
+    if (status === 429) {
+      const daily = /quota_exceeded|per_?day/i.test(text);
+      throw new ClassifyError(daily ? "quota" : "rate_limit", text.slice(0, 500));
+    }
     if (status !== 200) throw new ClassifyError("error", `${status} ${text.slice(0, 500)}`);
     return readReply(text, names.length);
   };
@@ -104,31 +115,31 @@ export function geminiClassifier({ key, model, timeout = 10_000, fetch = globalT
 
 function readReply(text: string, count: number): Classification {
   const reply = Reply.safeParse(parse(text));
-  if (!reply.success || reply.data.status !== "completed") throw new ClassifyError("bad_answer", "unexpected reply");
-  const { steps, usage } = reply.data;
+  if (!reply.success) throw new ClassifyError("bad_answer", "unexpected reply");
+  const { status, steps, usage } = reply.data;
+  const tokens = {
+    input: usage?.total_input_tokens ?? 0,
+    output: (usage?.total_output_tokens ?? 0) + (usage?.total_thought_tokens ?? 0),
+  };
+  if (status !== "completed") throw new ClassifyError("bad_answer", `status ${status}`, tokens);
   const output = steps
     .filter((step) => step.type === "model_output")
     .flatMap((step) => step.content ?? [])
     .map((part) => part.text ?? "")
     .join("");
   const answer = Answer.safeParse(parse(output));
-  if (!answer.success) throw new ClassifyError("bad_answer", "not the agreed shape");
+  if (!answer.success) throw new ClassifyError("bad_answer", "not the agreed shape", tokens);
 
-  const departments: (Department | null)[] = Array(count).fill(null);
+  const departments: (Placement | null)[] = Array(count).fill(null);
   for (const entry of answer.data.products) {
     const product = AnsweredProduct.safeParse(entry);
     if (!product.success) continue;
     const index = product.data.number - 1;
     const placement = toPlacement(product.data.department);
-    if (placement !== UNSORTED && index in departments) departments[index] ??= placement;
+    const usable = placement !== UNSORTED || product.data.department === UNSORTED;
+    if (usable && index in departments) departments[index] ??= placement;
   }
-  return {
-    departments,
-    tokens: {
-      input: usage?.total_input_tokens ?? 0,
-      output: (usage?.total_output_tokens ?? 0) + (usage?.total_thought_tokens ?? 0),
-    },
-  };
+  return { departments, tokens };
 }
 
 function parse(text: string): unknown {

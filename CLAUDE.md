@@ -17,7 +17,7 @@ Step 3 of `docs/PLAN.md`: lists are saved, open by link, `/l/<id>`, and are sort
 - `npm run check` runs type check, lint, tests and build; run it before saying a change is done.
 - `npm run test:db` checks the real tables and permissions. It is not part of `check` or GitHub; run it after touching `supabase/` or `server/lists-db.ts`.
 - `server/gemini.ts` holds the prompt. After changing it or the model, ask the owner to approve `npm run test:gemini`: three real calls that check D1 and D3.
-- Unsorted with `placedBy: "nobody"` means not asked yet; with `"gemini"` it means Gemini was unsure, and it is not asked again.
+- Unsorted with `placedBy: "nobody"` means not asked yet; with `"gemini"` it means Gemini said it was unsure, and it is not asked again. A product Gemini skipped stays `"nobody"`.
 - Change tables only with a new migration file. `npm run db:reset` deletes all local lists.
 
 ## Language

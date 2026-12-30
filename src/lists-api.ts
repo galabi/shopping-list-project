@@ -20,7 +20,7 @@ export interface ListsApi {
   /** Sends one change and returns the list as the server has it afterwards. */
   send(listId: string, change: Change): Promise<Item[]>;
   /** Asks the server to sort the products nobody has placed. Never throws. */
-  sort(listId: string): Promise<SortOutcome>;
+  sort(listId: string): Promise<SortOutcome | "missing">;
 }
 
 /** Longer than the server lets the database work, so an attempt is over before the next one starts. */
@@ -55,8 +55,8 @@ export const listsApi: ListsApi = {
     try {
       const path = `/${encodeURIComponent(listId)}/sort`;
       return (await call<{ outcome: SortOutcome }>("POST", path, undefined, SORT_TIMEOUT)).outcome;
-    } catch {
-      return "failed";
+    } catch (error) {
+      return error instanceof ListError && error.kind === "missing" ? "missing" : "failed";
     }
   },
   async send(listId, change) {

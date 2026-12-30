@@ -1,3 +1,4 @@
+import { UNSORTED } from "../shared/departments.ts";
 import type { SortOutcome } from "../shared/list.ts";
 import { type Classification, ClassifyError, type Classifier } from "./gemini.ts";
 import type { ListsDb } from "./lists-db.ts";
@@ -22,14 +23,22 @@ export async function sortList(
   } catch (error) {
     const outcome = error instanceof ClassifyError ? error.outcome : "error";
     console.error("Sorting failed:", error instanceof Error ? error.message : error);
-    await db.finishCall(listId, call, ids, { outcome, duration: Date.now() - started, placements: [] });
+    const tokens = error instanceof ClassifyError ? error.tokens : undefined;
+    await db.finishCall(listId, call, ids, { outcome, duration: Date.now() - started, tokens, placements: [] });
     return outcome === "quota" ? "limit" : "failed";
   }
+
+  const placements = ids.flatMap((id, index) => {
+    const placement = result.departments[index];
+    return placement ? [{ id, department: placement === UNSORTED ? null : placement }] : [];
+  });
+  // Products Gemini skipped stay unplaced, so they can be asked about again and the failure is shown.
+  const complete = placements.length === ids.length;
   await db.finishCall(listId, call, ids, {
-    outcome: "ok",
+    outcome: complete ? "ok" : "bad_answer",
     duration: Date.now() - started,
     tokens: result.tokens,
-    placements: ids.map((id, index) => ({ id, department: result.departments[index] ?? null })),
+    placements,
   });
-  return "done";
+  return complete ? "done" : "failed";
 }
