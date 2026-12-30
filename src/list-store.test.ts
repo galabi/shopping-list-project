@@ -8,7 +8,7 @@ type Mode = "ok" | "down" | "lose reply" | "missing" | "full" | "invalid" | "han
 
 /** A server that saves for real, and can fail in the ways a weak connection does. */
 function fakeServer(initial: Item[] = []) {
-  const server = { items: initial, order: DEPARTMENTS as readonly Department[], mode: "ok" as Mode, sent: [] as Change[], created: 0, sorts: 0, sorting: "nothing" as SortOutcome | "hang" | "missing", plan: [] as (SortOutcome | "missing")[], during: () => {} };
+  const server = { items: initial, order: DEPARTMENTS as readonly Department[], mode: "ok" as Mode, sent: [] as Change[], created: 0, sorts: 0, again: [] as boolean[], sorting: "nothing" as SortOutcome | "hang" | "missing", plan: [] as (SortOutcome | "missing")[], during: () => {} };
   async function answer<T>(work: () => T): Promise<T> {
     const { mode } = server;
     if (mode === "hang") return new Promise(() => {});
@@ -21,15 +21,16 @@ function fakeServer(initial: Item[] = []) {
   const api: ListsApi = {
     createList: () => answer(() => `list-${(server.created += 1)}`),
     load: () => answer(() => ({ items: server.items, order: server.order })),
-    sort: async () => {
+    sort: async (_id, again) => {
       server.sorts += 1;
+      server.again.push(again);
       const outcome = server.plan.shift() ?? server.sorting;
       server.during();
       if (outcome === "hang") return new Promise(() => {});
       if (outcome === "done") {
         let batch = 50;
         server.items = server.items.map((i) =>
-          needsSorting(i) && (batch -= 1) >= 0 ? { ...i, placedBy: "gemini", placement: i.name === "???" ? "Unsorted" : "Frozen" } : i,
+          needsSorting(i) && !i.sortFailed && (batch -= 1) >= 0 ? { ...i, placedBy: "gemini", placement: i.name === "???" ? "Unsorted" : "Frozen" } : i,
         );
       }
       return outcome;
@@ -60,7 +61,7 @@ async function open(initial: Item[] = []) {
   const store = createListStore(api, "list");
   store.refresh();
   await soon();
-  return { server, store };
+  return { server, store, api };
 }
 
 beforeEach(() => void vi.useFakeTimers());
@@ -273,6 +274,21 @@ describe("the order of departments", () => {
     expect(store.getState().order).toEqual(DEPARTMENTS);
   });
 
+  it("is not brought back to the deleted list by a reply that was still on its way", async () => {
+    const { server, store, api } = await open([item("a", { placedBy: "gemini" })]);
+    server.mode = "missing";
+    store.refresh();
+    await soon();
+    let refuse = () => {};
+    vi.spyOn(api, "load").mockImplementationOnce(() => new Promise((_, reject) => (refuse = () => reject(new ListError("missing")))));
+    store.changedElsewhere();
+    Object.assign(server, { mode: "ok", items: [] });
+    store.moveToNewList();
+    refuse();
+    await later();
+    expect(store.getState()).toMatchObject({ status: "ready", listId: "list-1", items: [{ name: "a" }] });
+  });
+
   it("goes along to a new list when the old one was deleted", async () => {
     const { server, store } = await open([item("a")]);
     server.order = order;
@@ -466,6 +482,35 @@ describe("sorting", () => {
     await later();
     expect(server.sorts).toBe(0);
     expect(store.getState().items).toMatchObject([{ placement: "Baby" }, { placement: "Drinks" }]);
+  });
+
+  it("does not try again what other phones have already tried twice", async () => {
+    const { server, store } = await open();
+    server.sorting = "failed";
+    const failed = item("theirs", { sortFailed: true });
+    server.items = [failed];
+    store.changedElsewhere();
+    await later();
+    expect(server.sorts).toBe(0);
+    expect(store.getState().stuck.has("theirs")).toBe(true);
+    server.during = () => (server.items = server.items.map((i) => ({ ...i, sortFailed: false, placement: "Frozen", placedBy: "gemini" })));
+    server.sorting = "done";
+    store.sortAgain();
+    await later();
+    expect(server.again).toEqual([true]);
+    expect(store.getState().stuck.size).toBe(0);
+  });
+
+  it("goes on with the next products when the server has given up on some", async () => {
+    const { server, store } = await open();
+    server.sorting = "done";
+    server.plan = ["failed", "failed", "failed"];
+    server.during = () => {
+      if (server.sorts === 2) server.items = server.items.map((i) => (i.name === "bad" ? { ...i, sortFailed: true } : i));
+    };
+    store.add(["bad", "peas"]);
+    await later();
+    expect(store.getState().items).toMatchObject([{ name: "bad", placement: "Unsorted" }, { name: "peas", placement: "Frozen" }]);
   });
 
   it("asks nothing for products a person or Gemini has already looked at", async () => {

@@ -16,11 +16,12 @@ export function createApiFromEnv(env: Env) {
   return createApi({
     getDb: () => (db ??= supabaseListsDb(need(env, "SUPABASE_URL"), need(env, "SUPABASE_SECRET_KEY"))),
     // Settings are read before a call is counted, and only when sorting, so the list works without them.
-    sort: async (lists, listId) => {
+    sort: async (lists, listId, again) => {
       const classify = geminiClassifier({ key: need(env, "GEMINI_API_KEY"), model });
-      return sortList(lists, classify, model, readDailyCalls(env.GEMINI_DAILY_CALLS), listId);
+      return sortList(lists, classify, model, readDailyCalls(env.GEMINI_DAILY_CALLS), listId, again);
     },
-    announce: (listId, page) => announcer(need(env, "SUPABASE_URL"), need(env, "SUPABASE_SECRET_KEY"))(listId, page),
+    announce: async (listId, page) =>
+      announcer(need(env, "SUPABASE_URL"), need(env, "SUPABASE_SECRET_KEY"))(listId, page),
   });
 }
 

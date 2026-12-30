@@ -43,22 +43,31 @@ class Refusal extends Error {
 
 interface Services {
   getDb: () => ListsDb;
-  sort: (db: ListsDb, listId: string) => Promise<SortOutcome | "missing">;
+  /** again: the shopper asked for one more try. */
+  sort: (db: ListsDb, listId: string, again: boolean) => Promise<SortOutcome | "missing">;
   /** Tells every phone that has the list open. page is the one that made the change and knows already. */
   announce: (listId: string, page: string | null) => Promise<void>;
 }
 
+/** What the host offers for work that goes on after the reply was sent. */
+interface Host {
+  waitUntil?: (work: Promise<unknown>) => void;
+}
+
 /** Every change answers with the whole list, so a phone is corrected by each reply it gets. */
 export function createApi({ getDb, sort, announce }: Services) {
-  return async function api(request: Request): Promise<Response> {
+  return async function api(request: Request, host: Host = {}): Promise<Response> {
     try {
       const { answer, changed } = await handle(getDb(), sort, request);
       if (changed) {
         const page = request.headers.get("x-page");
-        // The change is saved. Other phones also look for themselves, so this may fail without harm.
-        await announce(changed, page && PAGE.test(page) ? page : null).catch((error: unknown) =>
+        // The change is saved, and other phones also look for themselves now and then, so this may fail.
+        const announced = announce(changed, page && PAGE.test(page) ? page : null).catch((error: unknown) =>
           console.error("Announcing failed", error),
         );
+        // Waiting here could make a saved change look unsaved to the browser, which would send it again.
+        if (host.waitUntil) host.waitUntil(announced);
+        else await announced;
       }
       return json(200, answer);
     } catch (error) {
@@ -110,7 +119,7 @@ async function handle(db: ListsDb, sort: Services["sort"], request: Request): Pr
       await db.setOrder(listId, (await read(request, Order)).order);
       break;
     case "POST lists/:list/sort": {
-      const outcome = await sort(db, listId);
+      const outcome = await sort(db, listId, new URL(request.url).searchParams.has("again"));
       if (outcome === "missing") throw new Refusal(404, "missing");
       const sorted = outcome === "done" || outcome === "failed";
       return { answer: { outcome }, changed: sorted ? listId : undefined };

@@ -170,6 +170,35 @@ describe("telling other phones", () => {
     await call("PATCH", `/lists/${id}/items/${A}`, { done: true }, "<script>");
     expect(announced).toEqual([[id, null]]);
   });
+  it.each([["done", 1], ["failed", 1], ["busy", 0], ["nothing", 0], ["limit", 0]] as const)(
+    "after sorting ended as %s, announces %i times",
+    async (outcome, times) => {
+      const announce = vi.fn(async () => {});
+      const id = await newList();
+      const sorter = createApi({ getDb: () => db, sort: async () => outcome, announce });
+      await sorter(new Request(`http://site/api/lists/${id}/sort`, { method: "POST" }));
+      expect(announce).toHaveBeenCalledTimes(times);
+    },
+  );
+
+  it("does not let the person who made the change wait for it, where the host allows", async () => {
+    const id = await newList();
+    const slow = createApi({ getDb: () => db, sort: async () => "done", announce: () => new Promise(() => {}) });
+    const later: Promise<unknown>[] = [];
+    const request = new Request(`http://site/api/lists/${id}/order`, { method: "PUT", body: JSON.stringify({ order: DEPARTMENTS }) });
+    expect((await slow(request, { waitUntil: (work) => void later.push(work) })).status).toBe(200);
+    expect(later).toHaveLength(1);
+  });
+
+  it("asks for one more try only when the shopper pressed for it", async () => {
+    const sort = vi.fn(async () => "done" as const);
+    const id = await newList();
+    const sorter = createApi({ getDb: () => db, sort, announce: async () => {} });
+    await sorter(new Request(`http://site/api/lists/${id}/sort`, { method: "POST" }));
+    await sorter(new Request(`http://site/api/lists/${id}/sort?again`, { method: "POST" }));
+    expect(sort.mock.calls).toEqual([[db, id, false], [db, id, true]]);
+  });
+
   it("still saves when the announcement fails", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const id = await newList();

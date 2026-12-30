@@ -46,7 +46,7 @@ function OpenList({ store }: { store: ListStore }) {
     };
   }, [store]);
 
-  useLiveUpdates(store, listId);
+  useLiveUpdates(store, status === "missing" ? null : listId);
 
   const unsaved = waiting > 0;
   useEffect(() => {
@@ -183,14 +183,14 @@ function List({ store }: { store: ListStore }) {
             {online && <button onClick={store.retryNow}>Try now</button>}
           </div>
         )}
-        {!trouble && unsorted > 0 && (sorting === "failed" || sorting === "limit") && (
+        {!trouble && unsorted > 0 && sorting !== "working" && (
           <div className="notice soft" role="status">
             <p>
-              {sorting === "failed"
+              {sorting !== "limit"
                 ? `Couldn't sort ${unsorted === 1 ? "1 product. It's" : `${unsorted} products. They're`} under Unsorted.`
                 : "Automatic sorting is used up for today. Choose departments from each product's menu."}
             </p>
-            {online && sorting === "failed" && <button onClick={store.sortAgain}>Try again</button>}
+            {online && sorting !== "limit" && <button onClick={store.sortAgain}>Try again</button>}
           </div>
         )}
       </div>

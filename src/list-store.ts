@@ -15,7 +15,7 @@ export interface ListState {
   trouble: "unsaved" | "outdated" | null;
   /** limit: Gemini may not be asked again today. */
   sorting: "idle" | "working" | "failed" | "limit";
-  /** Unplaced products the last attempt gave up on. */
+  /** Unplaced products that are not being sorted, because the tries on this or another phone failed. */
   stuck: ReadonlySet<string>;
   /** The text in the add field. It lives here so refused products can return to it. */
   draft: string;
@@ -59,6 +59,7 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
     problem: null,
   };
   let endPause = () => {};
+  let gaveUp: ReadonlySet<string> = new Set();
   let sortRun = 0;
   const onAnswer: (() => void)[] = [];
   const listeners = new Set<() => void>();
@@ -68,12 +69,15 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
     order: waiting.reduce(changeOrder, saved.order),
   });
 
-  function show(next: Partial<Pick<ListState, "status" | "trouble" | "sorting" | "stuck" | "problem">> = {}) {
+  function show(next: Partial<Pick<ListState, "status" | "trouble" | "sorting" | "problem">> = {}) {
     state = {
       ...state,
       ...next,
       listId,
       ...onScreen(),
+      stuck: new Set(
+        saved.items.filter((item) => needsSorting(item) && (item.sortFailed || gaveUp.has(item.id))).map(({ id }) => id),
+      ),
       waiting: waiting.length,
       draft: [...returned, typed].join("\n"),
     };
@@ -84,7 +88,13 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
   async function step() {
     const change = waiting[0];
     if (!change) {
-      saved = await api.load(listId!);
+      const asked = listId!;
+      const loaded = await api.load(asked).catch((error: unknown) => {
+        if (asked === listId) throw error;
+      });
+      // The shopper moved on to a new list, so an answer about the old one means nothing now.
+      if (!loaded || asked !== listId) return;
+      saved = loaded;
     } else {
       if (!listId) {
         listId = await api.createList();
@@ -100,7 +110,8 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
 
   const pauseFor = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
-  const unplaced = () => saved.items.filter(needsSorting).map(({ id }) => id);
+  /** Products the server is still willing to ask about. */
+  const unplaced = () => saved.items.filter((item) => needsSorting(item) && !item.sortFailed).map(({ id }) => id);
 
   /**
    * Starts sorting for products that were not tried yet. A failure holds until something new arrives or
@@ -110,32 +121,34 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
     if (state.sorting === "working") return;
     const ids = unplaced();
     if (ids.length === 0 && state.sorting !== "idle") show({ sorting: "idle" });
-    if (waiting.length === 0 && ids.some((id) => !state.stuck.has(id))) void sort();
+    if (waiting.length === 0 && ids.some((id) => !gaveUp.has(id))) void sort();
   }
 
   /**
    * Runs beside saving, so checking products never waits for Gemini. Its result is read through a refresh,
    * which takes its turn among the changes and so cannot bring back an older list.
    */
-  async function sort() {
+  async function sort(again = false) {
     if (state.sorting === "working" || !listId) return;
     const run = ++sortRun;
-    show({ sorting: "working", stuck: new Set() });
-    const { sorting, asked } = await askUntilSorted(listId, () => run === sortRun);
+    gaveUp = new Set();
+    show({ sorting: "working" });
+    const { sorting, asked } = await askUntilSorted(listId, again, () => run === sortRun);
     if (run !== sortRun) return;
-    const left = new Set(unplaced());
-    show({ sorting, stuck: new Set(asked.filter((id) => left.has(id))) });
+    gaveUp = new Set(asked);
+    show({ sorting });
     // Products saved during the last question were not part of it.
     sortWhenNeeded();
   }
 
-  async function askUntilSorted(id: string, isCurrent: () => boolean) {
+  async function askUntilSorted(id: string, again: boolean, isCurrent: () => boolean) {
     let failures = 0;
     let busy = 0;
     let asked: string[] = [];
-    while (isCurrent() && state.status === "ready" && unplaced().length > 0) {
+    while (isCurrent() && state.status === "ready" && (again || unplaced().length > 0)) {
       asked = unplaced();
-      const outcome = await api.sort(id);
+      const outcome = await api.sort(id, again);
+      again = false;
       if (!isCurrent()) break;
       if (outcome === "limit") return { sorting: "limit" as const, asked };
       // Also after a failure: part of the products may be sorted, or the list may have been deleted.
@@ -153,7 +166,10 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
         await pauseFor(BUSY_PAUSE);
         refresh();
       } else {
-        if (++failures === 2) return { sorting: "failed" as const, asked };
+        // When the server gave up on some products, the rest starts with a clean count.
+        const left = new Set(unplaced());
+        failures = asked.every((product) => left.has(product)) ? failures + 1 : 0;
+        if (failures === 2) return { sorting: "failed" as const, asked };
         await pauseFor(SORT_PAUSE);
       }
     }
@@ -186,7 +202,7 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
           waiting = [];
           wantsRefresh = false;
           sortRun += 1;
-          show({ status: "missing", trouble: null, sorting: "idle", stuck: new Set() });
+          show({ status: "missing", trouble: null, sorting: "idle" });
           for (const resolve of onAnswer.splice(0)) resolve();
         } else if (kind !== "failed" && waiting.length > 0) {
           refuse(waiting[0]!, kind);
@@ -261,12 +277,12 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
     /** The shopper opened the list or came back to it. */
     refresh() {
       // By now another day may have begun, so a used-up limit is worth asking about again.
-      if (state.sorting === "idle" || state.sorting === "limit") show({ stuck: new Set() });
+      if (state.sorting === "idle" || state.sorting === "limit") gaveUp = new Set();
       refresh();
     },
     /** Another phone changed the list. */
     changedElsewhere: refresh,
-    sortAgain: () => void sort(),
+    sortAgain: () => void sort(true),
     retryNow: () => endPause(),
     /** After the list was deleted: a new list with everything that was on screen. */
     moveToNewList() {

@@ -83,7 +83,7 @@ People shopping from a list sent over WhatsApp keep returning to the same aisle 
 |---|---|
 | Empty list | A short explanation and the add field |
 | Classifying | The product appears at once, marked "Sorting" |
-| Classification failed | The product under "Unsorted", with a message and a retry. One retry is automatic |
+| Classification failed | The product under "Unsorted", with a message and a retry. One retry is automatic, shared by all open phones |
 | Gemini is unsure | The product stays under "Unsorted" and is not asked about again |
 | The daily limit is reached | A message that departments are chosen by hand until tomorrow |
 | No connection | A clear message, and editing is locked so nobody believes a change was saved |

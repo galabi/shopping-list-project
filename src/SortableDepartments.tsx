@@ -1,5 +1,5 @@
 import {
-  closestCenter,
+  type CollisionDetection,
   DndContext,
   type DragEndEvent,
   DragOverlay,
@@ -17,6 +17,17 @@ import {
 import { type CSSProperties, type ReactNode, useState } from "react";
 import type { Department } from "../shared/departments.ts";
 import { DepartmentIcon } from "./DepartmentIcon.tsx";
+import { sectionAt } from "./section-at.ts";
+
+/** Aims with the middle of the dragged heading, which the finger or the arrow keys move. */
+const underHeading: CollisionDetection = ({ collisionRect, droppableContainers, droppableRects }) => {
+  const sections = droppableContainers.flatMap(({ id }) => {
+    const rect = droppableRects.get(id);
+    return rect ? [{ id, top: rect.top, bottom: rect.bottom }] : [];
+  });
+  const id = sectionAt(collisionRect.top + collisionRect.height / 2, sections);
+  return id === null ? [] : [{ id }];
+};
 
 interface Props {
   /** The departments on screen, in their current order. */
@@ -41,7 +52,7 @@ export function SortableDepartments({ departments, onMove, children }: Props) {
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCenter}
+      collisionDetection={underHeading}
       onDragStart={({ active }) => setDragged(active.id as Department)}
       onDragEnd={onDragEnd}
       onDragCancel={() => setDragged(null)}

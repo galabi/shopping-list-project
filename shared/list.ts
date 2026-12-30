@@ -10,6 +10,8 @@ export interface Item {
   /** A person's choice must win over a late answer from Gemini. */
   placedBy: "nobody" | "gemini" | "person";
   done: boolean;
+  /** Both automatic tries to sort it failed, on whichever phone. */
+  sortFailed?: boolean;
 }
 
 /** Not looked at yet. After Gemini was unsure a product is Unsorted too, but is not asked about again. */

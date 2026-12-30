@@ -24,9 +24,9 @@ The real shopping trip (D7) is the fairer test.
 
 ## D4: Gemini fails
 
-**Run:** `npm test` (159 tests) and `npm run test:db` (13 tests) on 2026-12-30, with simulated replies.
+**Run:** `npm test` (178 tests) and `npm run test:db` (15 tests) on 2026-12-30, with simulated replies.
 
-A timeout, prose instead of JSON, an unknown department, a skipped product, a cut-off answer, a used-up quota and a broken connection all leave every product in the list. When only some products are answered, those are sorted and the rest are shown as a failure. Prose was also tried in the browser: the product stayed under Unsorted, with a message and a retry.
+A timeout, prose instead of JSON, an unknown department, a skipped product, a cut-off answer, a used-up quota and a broken connection all leave every product in the list. When only some products are answered, those are sorted and the rest are shown as a failure. Two open windows together made two tries, not two each, and both showed the failure. Prose was also tried in the browser: the product stayed under Unsorted, with a message and a retry.
 
 ## D2 and D5: two devices
 
@@ -40,7 +40,7 @@ A timeout, prose instead of JSON, an unknown department, a skipped product, a cu
 | Add a product | 34 ms |
 | Change the order of departments (D5) | 19 ms |
 
-The changed order was still there after a refresh (D5). `npm run test:db` also checks that a change is announced to other phones, only for the right list.
+The changed order was still there after a refresh (D5). `npm run test:db` also checks that a change is announced to other phones, only for the right list. With the live service stopped, a product deleted elsewhere still disappeared after 3 seconds, because the page then looks for itself every 15 seconds.
 
 **What this does not show:** everything ran on one computer, with no real network in between. Both are repeated on two phones after the first deploy.
 

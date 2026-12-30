@@ -13,6 +13,7 @@ Step 4 of `docs/PLAN.md` is built: lists are saved, open by link, `/l/<id>`, sor
 - `src/` is the browser, `server/` the API, `shared/` logic used by both, `supabase/migrations/` the tables.
 - Only `server/` talks to the database. `netlify/functions/api.ts` and `npm run dev` run the same API.
 - `src/list-store.ts` owns saving: changes show at once, go one at a time in order, and are sent again until confirmed. Every change must be safe to send twice.
+- The database counts tries to sort a product, so all open phones share two. `sortFailed` marks products whose tries are used up.
 - Live updates carry no data. The server announces "changed" on the list's channel, and every other page fetches the list again.
 - `npm run db:start` starts Supabase in Docker. `npm run dev` starts the site. Settings are in `.env`.
 - `npm run check` runs type check, lint, tests and build; run it before saying a change is done.

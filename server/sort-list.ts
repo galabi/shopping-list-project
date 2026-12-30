@@ -10,8 +10,9 @@ export async function sortList(
   model: string,
   dailyCalls: number,
   listId: string,
+  again: boolean,
 ): Promise<SortOutcome | "missing"> {
-  const claim = await db.claimProducts(listId, model, dailyCalls);
+  const claim = await db.claimProducts(listId, model, dailyCalls, again);
   if (claim.status !== "ok") return claim.status;
 
   const { call, products } = claim;

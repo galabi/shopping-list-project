@@ -25,11 +25,14 @@ it("reads a broken connection as failed", async () => {
 
 it("reads how sorting went, and any trouble on the way as failed", async () => {
   answer(200, '{"outcome":"limit"}');
-  expect(await listsApi.sort("L")).toBe("limit");
+  expect(await listsApi.sort("L", false)).toBe("limit");
   answer(502, "<h1>Bad gateway</h1>");
-  expect(await listsApi.sort("L")).toBe("failed");
+  expect(await listsApi.sort("L", false)).toBe("failed");
+  answer(200, '{"outcome":"done"}');
+  await listsApi.sort("L", true);
+  expect(vi.mocked(fetch).mock.calls[0]![0]).toBe("/api/lists/L/sort?again");
   answer(404, '{"error":"missing"}');
-  expect(await listsApi.sort("L")).toBe("missing");
+  expect(await listsApi.sort("L", false)).toBe("missing");
 });
 
 it("sends each change to its own address", async () => {

@@ -114,7 +114,7 @@ it("tells another phone within 2 seconds, but not the page that made the change 
   for (const stop of stops) stop();
 });
 
-const claim = (id = list, dailyCalls = 1_000_000) => db.claimProducts(id, "db-test", dailyCalls);
+const claim = (id = list, dailyCalls = 1_000_000, again = false) => db.claimProducts(id, "db-test", dailyCalls, again);
 const done = (placements: { id: string; department: "Frozen" | null }[]) => ({ outcome: "ok" as const, duration: 5, placements });
 
 it("sorts products once, and does not ask again when Gemini was unsure", async () => {
@@ -163,6 +163,33 @@ it("frees products after a failure, 50 at a time, and stops at the daily limit",
   expect(await claim(list, 0)).toEqual({ status: "limit" });
   expect(await claim()).toMatchObject({ status: "ok", products: first.products });
   expect(await claim("A".repeat(22))).toEqual({ status: "missing" });
+});
+
+it("stops after two tries, whichever phones made them, until a person asks again", async () => {
+  const peas = product("peas");
+  await db.addItems(list, [peas]);
+  const failed = async () => (await db.getList(list))!.items[0]!.sortFailed ?? false;
+  for (const expected of [false, true]) {
+    const attempt = await claim();
+    if (attempt.status !== "ok") throw new Error(attempt.status);
+    expect(await failed()).toBe(false);
+    await db.finishCall(list, attempt.call, [peas.id], { outcome: "error", duration: 1, placements: [] });
+    expect(await failed()).toBe(expected);
+  }
+  expect(await claim()).toEqual({ status: "nothing" });
+  expect(await claim(list, 1_000_000, true)).toMatchObject({ status: "ok", products: [peas] });
+  expect(await failed()).toBe(false);
+});
+
+it("does not count a try against the product when Google's daily quota was used up", async () => {
+  const peas = product("peas");
+  await db.addItems(list, [peas]);
+  for (let i = 0; i < 3; i++) {
+    const attempt = await claim();
+    if (attempt.status !== "ok") throw new Error(attempt.status);
+    await db.finishCall(list, attempt.call, [peas.id], { outcome: "quota", duration: 1, placements: [] });
+  }
+  expect((await db.getList(list))!.items[0]!.sortFailed).toBeUndefined();
 });
 
 it("shows and gives nothing to the browser's public key (SPEC section 7)", async () => {
