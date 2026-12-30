@@ -7,7 +7,7 @@ const products = [{ id: "a", name: "milk" }, { id: "b", name: "???" }];
 function setup(claim: Claim, classify: Classifier) {
   const finish = vi.fn(async () => {});
   const db = { claimProducts: async () => claim, finishCall: finish } as unknown as ListsDb;
-  return { finish, run: () => sortList(db, classify, "test-model", 100, "list") };
+  return { finish, run: () => sortList(db, classify, "test-model", 100, "list", false) };
 }
 const good: Classifier = async () => ({ departments: ["Dairy & Eggs", "Unsorted"], tokens: { input: 1, output: 2 } });
 

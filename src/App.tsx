@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { DEPARTMENTS } from "../shared/departments.ts";
-import { type Change, groupByDepartment, type Item, needsSorting, neighbourOf } from "../shared/list.ts";
+import { UNSORTED } from "../shared/departments.ts";
+import { type Change, groupByDepartment, type Item, moveDepartment, needsSorting, neighbourOf } from "../shared/list.ts";
 import { AddProducts } from "./AddProducts.tsx";
 import { DepartmentSection } from "./DepartmentSection.tsx";
 import { ADD_FIELD_ID, optionsButtonId } from "./element-ids.ts";
@@ -10,6 +10,9 @@ import { listsApi } from "./lists-api.ts";
 import { NoConnection } from "./NoConnection.tsx";
 import { ProductMenu } from "./ProductMenu.tsx";
 import { ProgressRing } from "./ProgressRing.tsx";
+import { ShareButton } from "./ShareButton.tsx";
+import { SortableDepartments } from "./SortableDepartments.tsx";
+import { useLiveUpdates } from "./use-live-updates.ts";
 import { useOnline } from "./use-online.ts";
 
 export function App() {
@@ -25,7 +28,7 @@ export function App() {
 }
 
 function OpenList({ store }: { store: ListStore }) {
-  const { status, items, waiting } = useSyncExternalStore(store.subscribe, store.getState);
+  const { status, items, listId, waiting } = useSyncExternalStore(store.subscribe, store.getState);
 
   useEffect(() => {
     // Phones sleep and lose signal in a store, so the list is fetched again whenever it may be stale.
@@ -42,6 +45,8 @@ function OpenList({ store }: { store: ListStore }) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [store]);
+
+  useLiveUpdates(store, status === "missing" ? null : listId);
 
   const unsaved = waiting > 0;
   useEffect(() => {
@@ -103,13 +108,13 @@ function Message({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function List({ store }: { store: ListStore }) {
-  const { items, draft, problem, sorting, stuck, trouble, waiting } = useSyncExternalStore(store.subscribe, store.getState);
+  const { items, order, listId, draft, problem, sorting, stuck, trouble, waiting } = useSyncExternalStore(store.subscribe, store.getState);
   const online = useOnline();
   const left = items.filter((item) => !item.done).length;
   const unsorted = items.filter((item) => needsSorting(item) && stuck.has(item.id)).length;
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
   const menuItem = items.find((item) => item.id === menuItemId);
-  const groups = groupByDepartment(items, DEPARTMENTS);
+  const groups = groupByDepartment(items, order);
   const focusNext = useRef<string | null>(null);
 
   useEffect(() => {
@@ -154,6 +159,7 @@ function List({ store }: { store: ListStore }) {
             </p>
           )}
         </div>
+        {listId && <ShareButton />}
         {items.length > 0 && <ProgressRing left={left} total={items.length} />}
       </header>
 
@@ -177,14 +183,14 @@ function List({ store }: { store: ListStore }) {
             {online && <button onClick={store.retryNow}>Try now</button>}
           </div>
         )}
-        {!trouble && unsorted > 0 && (sorting === "failed" || sorting === "limit") && (
+        {!trouble && unsorted > 0 && sorting !== "working" && (
           <div className="notice soft" role="status">
             <p>
-              {sorting === "failed"
+              {sorting !== "limit"
                 ? `Couldn't sort ${unsorted === 1 ? "1 product. It's" : `${unsorted} products. They're`} under Unsorted.`
                 : "Automatic sorting is used up for today. Choose departments from each product's menu."}
             </p>
-            {online && sorting === "failed" && <button onClick={store.sortAgain}>Try again</button>}
+            {online && sorting !== "limit" && <button onClick={store.sortAgain}>Try again</button>}
           </div>
         )}
       </div>
@@ -199,7 +205,13 @@ function List({ store }: { store: ListStore }) {
             </p>
           </div>
         ) : (
-          groups.map((group) => (
+          <SortableDepartments
+            departments={groups.map(({ placement }) => placement).filter((placement) => placement !== UNSORTED)}
+            onMove={(moved, target) =>
+              store.change({ type: "reorder", order: moveDepartment(order, moved, target) })
+            }
+          >
+            {groups.map((group) => (
             <DepartmentSection
               key={group.placement}
               group={group}
@@ -208,7 +220,8 @@ function List({ store }: { store: ListStore }) {
               onChange={changeFromRow}
               onOpenMenu={setMenuItemId}
             />
-          ))
+            ))}
+          </SortableDepartments>
         )}
       </main>
 

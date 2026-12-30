@@ -12,7 +12,7 @@ export function devApi(): Plugin {
       server.middlewares.use(async (request, response, next) => {
         if (!request.url?.startsWith("/api/")) return next();
         try {
-          const answer = await api(await toWebRequest(request));
+          const answer = await api(await toWebRequest(request), { waitUntil: () => {} });
           response.writeHead(answer.status, Object.fromEntries(answer.headers));
           response.end(await answer.text());
         } catch (error) {
@@ -28,6 +28,9 @@ async function toWebRequest(request: IncomingMessage): Promise<Request> {
   for await (const chunk of request) chunks.push(chunk as Buffer);
   return new Request(`http://localhost${request.url}`, {
     method: request.method,
+    headers: Object.entries(request.headers).flatMap(([name, value]) =>
+      typeof value === "string" ? [[name, value] as [string, string]] : [],
+    ),
     body: chunks.length > 0 ? Buffer.concat(chunks) : undefined,
   });
 }

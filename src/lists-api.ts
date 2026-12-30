@@ -1,4 +1,5 @@
-import type { Change, Item, SortOutcome } from "../shared/list.ts";
+import type { Change, Snapshot, SortOutcome } from "../shared/list.ts";
+import { newId } from "./new-id.ts";
 
 /**
  * missing, full and invalid are answers from our own server and final. failed is everything else, such as a
@@ -16,11 +17,14 @@ export class ListError extends Error {
 
 export interface ListsApi {
   createList(): Promise<string>;
-  load(listId: string): Promise<Item[]>;
+  load(listId: string): Promise<Snapshot>;
   /** Sends one change and returns the list as the server has it afterwards. */
-  send(listId: string, change: Change): Promise<Item[]>;
-  /** Asks the server to sort the products nobody has placed. Never throws. */
-  sort(listId: string): Promise<SortOutcome | "missing">;
+  send(listId: string, change: Change): Promise<Snapshot>;
+  /**
+   * Asks the server to sort the products nobody has placed. again: also those whose tries failed. Never
+   * throws.
+   */
+  sort(listId: string, again: boolean): Promise<SortOutcome | "missing">;
 }
 
 /** Longer than the server lets the database work, so an attempt is over before the next one starts. */
@@ -34,6 +38,7 @@ async function call<T>(method: string, path: string, body?: object, timeout = TI
   try {
     const response = await fetch(`/api/lists${path}`, {
       method,
+      headers: { "x-page": PAGE },
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(timeout),
     });
@@ -48,31 +53,33 @@ async function call<T>(method: string, path: string, body?: object, timeout = TI
   throw new ListError(error === "missing" || error === "full" || error === "invalid" ? error : "failed");
 }
 
+/** Names this page in its requests, so the server does not have to tell it about its own changes. */
+export const PAGE = newId();
+
 export const listsApi: ListsApi = {
   createList: async () => (await call<{ id: string }>("POST", "")).id,
-  load: async (listId) => (await call<{ items: Item[] }>("GET", `/${encodeURIComponent(listId)}`)).items,
-  async sort(listId) {
+  load: (listId) => call("GET", `/${encodeURIComponent(listId)}`),
+  async sort(listId, again) {
     try {
-      const path = `/${encodeURIComponent(listId)}/sort`;
+      const path = `/${encodeURIComponent(listId)}/sort${again ? "?again" : ""}`;
       return (await call<{ outcome: SortOutcome }>("POST", path, undefined, SORT_TIMEOUT)).outcome;
     } catch (error) {
       return error instanceof ListError && error.kind === "missing" ? "missing" : "failed";
     }
   },
-  async send(listId, change) {
-    const items = `/${encodeURIComponent(listId)}/items`;
-    const request = () => {
-      switch (change.type) {
-        case "add":
-          return call<{ items: Item[] }>("POST", items, { products: change.products });
-        case "setDone":
-          return call<{ items: Item[] }>("PATCH", `${items}/${change.id}`, { done: change.done });
-        case "move":
-          return call<{ items: Item[] }>("PATCH", `${items}/${change.id}`, { department: change.department });
-        case "delete":
-          return call<{ items: Item[] }>("DELETE", `${items}/${change.id}`);
-      }
-    };
-    return (await request()).items;
+  send(listId, change) {
+    const list = `/${encodeURIComponent(listId)}`;
+    switch (change.type) {
+      case "add":
+        return call("POST", `${list}/items`, { products: change.products });
+      case "setDone":
+        return call("PATCH", `${list}/items/${change.id}`, { done: change.done });
+      case "move":
+        return call("PATCH", `${list}/items/${change.id}`, { department: change.department });
+      case "delete":
+        return call("DELETE", `${list}/items/${change.id}`);
+      case "reorder":
+        return call("PUT", `${list}/order`, { order: change.order });
+    }
   },
 };

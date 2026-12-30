@@ -14,7 +14,7 @@ One agent, one branch per step, in order. The owner reads and merges each step b
 | Live updates | Supabase Broadcast | Works without sign-up |
 | Dragging | dnd-kit | Handles touch and keyboard, which are easy to get wrong by hand |
 | Response validation | Zod | Checks the shape of Gemini's answer before it is trusted |
-| Tests | Vitest, Playwright for two-phone checks | Fast logic tests, plus a real browser where it matters |
+| Tests | Vitest, and two real browser windows for sharing | Fast logic tests. Playwright was planned but not needed: announcing is tested against the real local service |
 
 ## How it fits together
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEPARTMENTS, UNSORTED } from "./departments.ts";
-import { changeList, groupByDepartment, type Item, MAX_ITEMS, MAX_NAME_LENGTH, neighbourOf, whyNotAdd } from "./list.ts";
+import { changeList, changeOrder, groupByDepartment, isFullOrder, moveDepartment, type Item, MAX_ITEMS, MAX_NAME_LENGTH, neighbourOf, whyNotAdd } from "./list.ts";
 
 const item = (id: string, over: Partial<Item> = {}): Item => ({
   id,
@@ -88,6 +88,30 @@ describe("neighbourOf: where to continue when a product leaves its place", () =>
   it("is nothing for the only product, or one that is not there", () => {
     expect(neighbourOf(groupByDepartment([item("a")], DEPARTMENTS), "a")).toBeUndefined();
     expect(neighbourOf(groups, "x")).toBeUndefined();
+  });
+});
+
+describe("the order of departments (SPEC section 3)", () => {
+  const last = DEPARTMENTS.at(-1)!;
+  it("puts a department where the one it was dropped on stood, also past hidden ones", () => {
+    const up = moveDepartment(DEPARTMENTS, last, DEPARTMENTS[1]!);
+    expect(up.slice(0, 3)).toEqual([DEPARTMENTS[0], last, DEPARTMENTS[1]]);
+    const down = moveDepartment(DEPARTMENTS, DEPARTMENTS[0]!, DEPARTMENTS[2]!);
+    expect(down.slice(0, 3)).toEqual([DEPARTMENTS[1], DEPARTMENTS[2], DEPARTMENTS[0]]);
+    expect(isFullOrder(up) && isFullOrder(down)).toBe(true);
+  });
+  it("accepts only an order with every department once", () => {
+    expect(isFullOrder([...DEPARTMENTS])).toBe(true);
+    expect(isFullOrder(DEPARTMENTS.slice(1))).toBe(false);
+    expect(isFullOrder([...DEPARTMENTS.slice(1), DEPARTMENTS[1]])).toBe(false);
+    expect(isFullOrder([...DEPARTMENTS, "Aisle 7"])).toBe(false);
+    expect(isFullOrder(null)).toBe(false);
+  });
+  it("changes with a reorder and with nothing else, and a reorder leaves the products alone", () => {
+    const order = [...DEPARTMENTS].reverse();
+    expect(changeOrder(DEPARTMENTS, { type: "reorder", order })).toEqual(order);
+    expect(changeOrder(order, { type: "delete", id: "a" })).toBe(order);
+    expect(changeList([item("a")], { type: "reorder", order })).toEqual([item("a")]);
   });
 });
 

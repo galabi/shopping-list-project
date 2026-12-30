@@ -1,18 +1,22 @@
 import { createClient } from "@supabase/supabase-js";
-import { type Department, toPlacement } from "../shared/departments.ts";
-import { type Item, MAX_ITEMS } from "../shared/list.ts";
+import { DEPARTMENTS, type Department, toPlacement } from "../shared/departments.ts";
+import { isFullOrder, type Item, MAX_ITEMS, type Snapshot } from "../shared/list.ts";
 import type { ClassifyError } from "./gemini.ts";
 
 export interface ListsDb {
   createList(id: string): Promise<void>;
   /** The products in the order they were typed, or null when there is no such list. */
-  getItems(listId: string): Promise<Item[] | null>;
+  getList(listId: string): Promise<Snapshot | null>;
+  setOrder(listId: string, order: readonly Department[]): Promise<void>;
   addItems(listId: string, products: { id: string; name: string }[]): Promise<"ok" | "missing" | "full">;
   setDone(listId: string, itemId: string, done: boolean): Promise<void>;
   move(listId: string, itemId: string, department: Department): Promise<void>;
   deleteItem(listId: string, itemId: string): Promise<void>;
-  /** Reserves unplaced products for one Gemini call and counts it against the day's limit. */
-  claimProducts(listId: string, model: string, dailyCalls: number): Promise<Claim>;
+  /**
+   * Reserves unplaced products for one Gemini call and counts it against the day's limit. again: also
+   * products whose two tries failed.
+   */
+  claimProducts(listId: string, model: string, dailyCalls: number, again: boolean): Promise<Claim>;
   /** Records the call and saves its placements, except where a person has chosen in the meantime. */
   finishCall(listId: string, call: number, claimed: string[], result: CallResult): Promise<void>;
 }
@@ -35,6 +39,7 @@ interface ItemRow {
   department: string | null;
   placed_by: Item["placedBy"];
   done: boolean;
+  sort_failed: boolean;
 }
 
 export function supabaseListsDb(url: string, secretKey: string): ListsDb {
@@ -52,16 +57,22 @@ export function supabaseListsDb(url: string, secretKey: string): ListsDb {
     async createList(id) {
       check(await client.from("lists").insert({ id }));
     },
-    async getItems(listId) {
+    async getList(listId) {
       const list = check(
         await client
           .from("lists")
-          .select("items(id, name, department, placed_by, done)")
+          .select("department_order, items(id, name, department, placed_by, done, sort_failed)")
           .eq("id", listId)
           .order("position", { referencedTable: "items" })
-          .maybeSingle<{ items: ItemRow[] }>(),
+          .maybeSingle<{ department_order: unknown; items: ItemRow[] }>(),
       );
-      return list && list.items.map(toItem);
+      if (!list) return null;
+      // A list saved before the departments changed falls back to the default order.
+      const order = isFullOrder(list.department_order) ? list.department_order : DEPARTMENTS;
+      return { items: list.items.map(toItem), order };
+    },
+    async setOrder(listId, order) {
+      check(await client.from("lists").update({ department_order: order }).eq("id", listId));
     },
     async addItems(listId, products) {
       return check(
@@ -77,9 +88,14 @@ export function supabaseListsDb(url: string, secretKey: string): ListsDb {
     async deleteItem(listId, itemId) {
       check(await client.from("items").delete().eq("list_id", listId).eq("id", itemId));
     },
-    async claimProducts(listId, model, dailyCalls) {
+    async claimProducts(listId, model, dailyCalls, again) {
       return check(
-        await client.rpc("claim_products", { p_list_id: listId, p_model: model, p_daily_calls: dailyCalls }),
+        await client.rpc("claim_products", {
+          p_list_id: listId,
+          p_model: model,
+          p_daily_calls: dailyCalls,
+          p_again: again,
+        }),
       );
     },
     async finishCall(listId, call, claimed, { outcome, duration, tokens, placements }) {
@@ -101,7 +117,8 @@ export function supabaseListsDb(url: string, secretKey: string): ListsDb {
 
 function toItem(row: ItemRow): Item {
   const { id, name, done } = row;
-  return { id, name, placement: toPlacement(row.department), placedBy: row.placed_by, done };
+  const item: Item = { id, name, placement: toPlacement(row.department), placedBy: row.placed_by, done };
+  return row.sort_failed ? { ...item, sortFailed: true } : item;
 }
 
 function check<T>(result: { data: T; error: { message: string } | null }): T {

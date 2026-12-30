@@ -10,6 +10,8 @@ export interface Item {
   /** A person's choice must win over a late answer from Gemini. */
   placedBy: "nobody" | "gemini" | "person";
   done: boolean;
+  /** Both automatic tries to sort it failed, on whichever phone. */
+  sortFailed?: boolean;
 }
 
 /** Not looked at yet. After Gemini was unsure a product is Unsorted too, but is not asked about again. */
@@ -22,7 +24,14 @@ export type Change =
   | { type: "add"; products: { id: string; name: string }[] }
   | { type: "setDone"; id: string; done: boolean }
   | { type: "move"; id: string; department: Department }
-  | { type: "delete"; id: string };
+  | { type: "delete"; id: string }
+  | { type: "reorder"; order: readonly Department[] };
+
+/** Everything a phone shows of one list. */
+export interface Snapshot {
+  items: Item[];
+  order: readonly Department[];
+}
 
 export function changeList(items: Item[], change: Change): Item[] {
   switch (change.type) {
@@ -41,7 +50,28 @@ export function changeList(items: Item[], change: Change): Item[] {
       );
     case "delete":
       return items.filter((item) => item.id !== change.id);
+    case "reorder":
+      return items;
   }
+}
+
+export function changeOrder(order: readonly Department[], change: Change): readonly Department[] {
+  return change.type === "reorder" ? change.order : order;
+}
+
+/** Every department exactly once, so no product can end up in a department that is not shown. */
+export function isFullOrder(order: unknown): order is Department[] {
+  return (
+    Array.isArray(order) &&
+    order.length === DEPARTMENTS.length &&
+    DEPARTMENTS.every((department) => order.includes(department))
+  );
+}
+
+/** Puts a department where another one stands. Departments without products are not on screen but keep their place. */
+export function moveDepartment(order: readonly Department[], moved: Department, target: Department): Department[] {
+  const index = order.indexOf(target);
+  return order.filter((department) => department !== moved).toSpliced(index, 0, moved);
 }
 
 export interface Group {
