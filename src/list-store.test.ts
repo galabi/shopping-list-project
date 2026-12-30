@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Change, changeList, type Item, MAX_ITEMS, needsSorting, type SortOutcome } from "../shared/list.ts";
+import { DEPARTMENTS, type Department } from "../shared/departments.ts";
+import { type Change, changeList, changeOrder, type Item, MAX_ITEMS, needsSorting, type SortOutcome } from "../shared/list.ts";
 import { createListStore } from "./list-store.ts";
 import { ListError, type ListsApi } from "./lists-api.ts";
 
@@ -7,7 +8,7 @@ type Mode = "ok" | "down" | "lose reply" | "missing" | "full" | "invalid" | "han
 
 /** A server that saves for real, and can fail in the ways a weak connection does. */
 function fakeServer(initial: Item[] = []) {
-  const server = { items: initial, mode: "ok" as Mode, sent: [] as Change[], created: 0, sorts: 0, sorting: "nothing" as SortOutcome | "hang" | "missing", plan: [] as (SortOutcome | "missing")[], during: () => {} };
+  const server = { items: initial, order: DEPARTMENTS as readonly Department[], mode: "ok" as Mode, sent: [] as Change[], created: 0, sorts: 0, sorting: "nothing" as SortOutcome | "hang" | "missing", plan: [] as (SortOutcome | "missing")[], during: () => {} };
   async function answer<T>(work: () => T): Promise<T> {
     const { mode } = server;
     if (mode === "hang") return new Promise(() => {});
@@ -19,7 +20,7 @@ function fakeServer(initial: Item[] = []) {
   }
   const api: ListsApi = {
     createList: () => answer(() => `list-${(server.created += 1)}`),
-    load: () => answer(() => server.items),
+    load: () => answer(() => ({ items: server.items, order: server.order })),
     sort: async () => {
       server.sorts += 1;
       const outcome = server.plan.shift() ?? server.sorting;
@@ -42,7 +43,8 @@ function fakeServer(initial: Item[] = []) {
           server.items,
           change.type === "add" ? { ...change, products: change.products.filter(({ id }) => fresh(id)) } : change,
         );
-        return server.items;
+        server.order = changeOrder(server.order, change);
+        return { items: server.items, order: server.order };
       }),
   };
   return { server, api };
@@ -217,6 +219,72 @@ describe("saving on a weak connection", () => {
     store.change({ type: "setDone", id: "a", done: true });
     await soon();
     expect(names(store.getState().items)).toEqual(["a", "theirs"]);
+  });
+});
+
+describe("other phones", () => {
+  it("shows a change made elsewhere as soon as it is announced", async () => {
+    const { server, store } = await open([item("a")]);
+    server.items = [item("a", { done: true }), item("theirs")];
+    store.changedElsewhere();
+    await soon();
+    expect(store.getState().items).toEqual(server.items);
+  });
+
+  it("does not miss a change announced while an older list is still on its way", async () => {
+    const { server, api } = fakeServer([item("a", { placedBy: "gemini" })]);
+    let release = () => {};
+    const load = vi.spyOn(api, "load").mockImplementationOnce(() => {
+      const old = { items: server.items, order: server.order };
+      return new Promise((resolve) => (release = () => resolve(old)));
+    });
+    const store = createListStore(api, "list");
+    store.refresh();
+    server.items = [...server.items, item("theirs", { placedBy: "gemini" })];
+    store.changedElsewhere();
+    release();
+    await soon();
+    expect(names(store.getState().items)).toEqual(["a", "theirs"]);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("knows its address once the list exists, so it can be shared", async () => {
+    const { api } = fakeServer();
+    const store = createListStore(api, null);
+    expect(store.getState().listId).toBeNull();
+    store.add(["milk"]);
+    await soon();
+    expect(store.getState().listId).toBe("list-1");
+  });
+});
+
+describe("the order of departments", () => {
+  const order = [...DEPARTMENTS].reverse();
+  it("changes at once, is saved, and arrives with the list", async () => {
+    const { server, store } = await open([item("a")]);
+    expect(store.getState().order).toEqual(DEPARTMENTS);
+    store.change({ type: "reorder", order });
+    expect(store.getState().order).toEqual(order);
+    await soon();
+    expect(server.order).toEqual(order);
+    server.order = DEPARTMENTS;
+    store.changedElsewhere();
+    await soon();
+    expect(store.getState().order).toEqual(DEPARTMENTS);
+  });
+
+  it("goes along to a new list when the old one was deleted", async () => {
+    const { server, store } = await open([item("a")]);
+    server.order = order;
+    store.refresh();
+    await soon();
+    server.mode = "missing";
+    store.refresh();
+    await soon();
+    Object.assign(server, { mode: "ok", items: [], order: DEPARTMENTS });
+    store.moveToNewList();
+    await later();
+    expect(server.order).toEqual(order);
   });
 });
 

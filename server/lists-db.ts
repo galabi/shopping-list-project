@@ -1,12 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
-import { type Department, toPlacement } from "../shared/departments.ts";
-import { type Item, MAX_ITEMS } from "../shared/list.ts";
+import { DEPARTMENTS, type Department, toPlacement } from "../shared/departments.ts";
+import { isFullOrder, type Item, MAX_ITEMS, type Snapshot } from "../shared/list.ts";
 import type { ClassifyError } from "./gemini.ts";
 
 export interface ListsDb {
   createList(id: string): Promise<void>;
   /** The products in the order they were typed, or null when there is no such list. */
-  getItems(listId: string): Promise<Item[] | null>;
+  getList(listId: string): Promise<Snapshot | null>;
+  setOrder(listId: string, order: readonly Department[]): Promise<void>;
   addItems(listId: string, products: { id: string; name: string }[]): Promise<"ok" | "missing" | "full">;
   setDone(listId: string, itemId: string, done: boolean): Promise<void>;
   move(listId: string, itemId: string, department: Department): Promise<void>;
@@ -52,16 +53,22 @@ export function supabaseListsDb(url: string, secretKey: string): ListsDb {
     async createList(id) {
       check(await client.from("lists").insert({ id }));
     },
-    async getItems(listId) {
+    async getList(listId) {
       const list = check(
         await client
           .from("lists")
-          .select("items(id, name, department, placed_by, done)")
+          .select("department_order, items(id, name, department, placed_by, done)")
           .eq("id", listId)
           .order("position", { referencedTable: "items" })
-          .maybeSingle<{ items: ItemRow[] }>(),
+          .maybeSingle<{ department_order: unknown; items: ItemRow[] }>(),
       );
-      return list && list.items.map(toItem);
+      if (!list) return null;
+      // A list saved before the departments changed falls back to the default order.
+      const order = isFullOrder(list.department_order) ? list.department_order : DEPARTMENTS;
+      return { items: list.items.map(toItem), order };
+    },
+    async setOrder(listId, order) {
+      check(await client.from("lists").update({ department_order: order }).eq("id", listId));
     },
     async addItems(listId, products) {
       return check(

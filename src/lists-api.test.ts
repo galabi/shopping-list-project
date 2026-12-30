@@ -38,10 +38,12 @@ it("sends each change to its own address", async () => {
   await listsApi.send("L", { type: "setDone", id: "1", done: true });
   await listsApi.send("L", { type: "move", id: "1", department: "Frozen" });
   await listsApi.send("L", { type: "delete", id: "1" });
+  await listsApi.send("L", { type: "reorder", order: ["Frozen"] });
   expect(vi.mocked(fetch).mock.calls.map(([url, init]) => [init!.method, url, init!.body])).toEqual([
     ["POST", "/api/lists/L/items", '{"products":[{"id":"1","name":"milk"}]}'],
     ["PATCH", "/api/lists/L/items/1", '{"done":true}'],
     ["PATCH", "/api/lists/L/items/1", '{"department":"Frozen"}'],
     ["DELETE", "/api/lists/L/items/1", undefined],
+    ["PUT", "/api/lists/L/order", '{"order":["Frozen"]}'],
   ]);
 });

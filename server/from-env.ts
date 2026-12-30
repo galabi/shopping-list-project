@@ -1,3 +1,4 @@
+import { announcer } from "./announce.ts";
 import { createApi } from "./api.ts";
 import { geminiClassifier } from "./gemini.ts";
 import { type ListsDb, supabaseListsDb } from "./lists-db.ts";
@@ -12,14 +13,15 @@ const DEFAULT_DAILY_CALLS = 100;
 export function createApiFromEnv(env: Env) {
   let db: ListsDb | undefined;
   const model = env.GEMINI_MODEL || DEFAULT_MODEL;
-  return createApi(
-    () => (db ??= supabaseListsDb(need(env, "SUPABASE_URL"), need(env, "SUPABASE_SECRET_KEY"))),
+  return createApi({
+    getDb: () => (db ??= supabaseListsDb(need(env, "SUPABASE_URL"), need(env, "SUPABASE_SECRET_KEY"))),
     // Settings are read before a call is counted, and only when sorting, so the list works without them.
-    async (lists, listId) => {
+    sort: async (lists, listId) => {
       const classify = geminiClassifier({ key: need(env, "GEMINI_API_KEY"), model });
       return sortList(lists, classify, model, readDailyCalls(env.GEMINI_DAILY_CALLS), listId);
     },
-  );
+    announce: (listId, page) => announcer(need(env, "SUPABASE_URL"), need(env, "SUPABASE_SECRET_KEY"))(listId, page),
+  });
 }
 
 /** 0 turns sorting off. A value that is not a whole number is refused, not replaced by a guess. */

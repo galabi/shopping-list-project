@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { DEPARTMENTS } from "../shared/departments.ts";
+import { DEPARTMENTS, type Department } from "../shared/departments.ts";
 import { LIST_ID } from "../shared/list-id.ts";
-import { MAX_ITEMS, MAX_NAME_LENGTH, type SortOutcome } from "../shared/list.ts";
+import { isFullOrder, MAX_ITEMS, MAX_NAME_LENGTH, type SortOutcome } from "../shared/list.ts";
 import type { ListsDb } from "./lists-db.ts";
 
 const MAX_BODY_LENGTH = 200_000;
@@ -30,6 +30,9 @@ const ItemChange = z.union([
   z.strictObject({ department: z.enum(DEPARTMENTS) }),
 ]);
 
+const Order = z.object({ order: z.custom<Department[]>(isFullOrder) });
+const PAGE = /^[\w-]{1,40}$/;
+
 class Refusal extends Error {
   readonly status: number;
   constructor(status: number, code: "missing" | "invalid" | "full") {
@@ -38,11 +41,26 @@ class Refusal extends Error {
   }
 }
 
+interface Services {
+  getDb: () => ListsDb;
+  sort: (db: ListsDb, listId: string) => Promise<SortOutcome | "missing">;
+  /** Tells every phone that has the list open. page is the one that made the change and knows already. */
+  announce: (listId: string, page: string | null) => Promise<void>;
+}
+
 /** Every change answers with the whole list, so a phone is corrected by each reply it gets. */
-export function createApi(getDb: () => ListsDb, sort: (db: ListsDb, listId: string) => Promise<SortOutcome | "missing">) {
+export function createApi({ getDb, sort, announce }: Services) {
   return async function api(request: Request): Promise<Response> {
     try {
-      return json(200, await handle(getDb(), sort, request));
+      const { answer, changed } = await handle(getDb(), sort, request);
+      if (changed) {
+        const page = request.headers.get("x-page");
+        // The change is saved. Other phones also look for themselves, so this may fail without harm.
+        await announce(changed, page && PAGE.test(page) ? page : null).catch((error: unknown) =>
+          console.error("Announcing failed", error),
+        );
+      }
+      return json(200, answer);
     } catch (error) {
       if (error instanceof Refusal) return json(error.status, { error: error.message });
       console.error("API failure", error);
@@ -51,14 +69,20 @@ export function createApi(getDb: () => ListsDb, sort: (db: ListsDb, listId: stri
   };
 }
 
-async function handle(db: ListsDb, sort: Parameters<typeof createApi>[1], request: Request): Promise<object> {
+interface Handled {
+  answer: object;
+  /** The list other phones should look at again. */
+  changed?: string;
+}
+
+async function handle(db: ListsDb, sort: Services["sort"], request: Request): Promise<Handled> {
   const [, root, listId, items, itemId, ...rest] = new URL(request.url).pathname.split("/").slice(1);
   const route = `${request.method} ${[root, listId && ":list", items, itemId && ":item", ...rest].filter(Boolean).join("/")}`;
 
   if (route === "POST lists") {
     const id = randomBytes(16).toString("base64url");
     await db.createList(id);
-    return { id };
+    return { answer: { id } };
   }
   if (!listId || !LIST_ID.test(listId)) throw new Refusal(404, "missing");
 
@@ -82,18 +106,22 @@ async function handle(db: ListsDb, sort: Parameters<typeof createApi>[1], reques
     case "DELETE lists/:list/items/:item":
       await db.deleteItem(listId, readItemId(itemId));
       break;
+    case "PUT lists/:list/order":
+      await db.setOrder(listId, (await read(request, Order)).order);
+      break;
     case "POST lists/:list/sort": {
       const outcome = await sort(db, listId);
       if (outcome === "missing") throw new Refusal(404, "missing");
-      return { outcome };
+      const sorted = outcome === "done" || outcome === "failed";
+      return { answer: { outcome }, changed: sorted ? listId : undefined };
     }
     default:
       throw new Refusal(404, "missing");
   }
 
-  const current = await db.getItems(listId);
+  const current = await db.getList(listId);
   if (!current) throw new Refusal(404, "missing");
-  return { items: current };
+  return { answer: current, changed: request.method === "GET" ? undefined : listId };
 }
 
 async function read<T>(request: Request, schema: z.ZodType<T>): Promise<T> {

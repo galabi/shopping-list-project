@@ -2,7 +2,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { loadEnv } from "vite";
 import { afterAll, beforeEach, expect, it } from "vitest";
+import { DEPARTMENTS } from "../shared/departments.ts";
 import { MAX_ITEMS } from "../shared/list.ts";
+import { subscribeToList } from "../src/live.ts";
+import { announcer } from "./announce.ts";
 import { supabaseListsDb } from "./lists-db.ts";
 
 const env = loadEnv("development", process.cwd(), "");
@@ -21,7 +24,7 @@ async function newList() {
   return id;
 }
 const product = (name: string) => ({ id: randomUUID(), name });
-const names = async (id: string) => (await db.getItems(id))?.map((item) => item.name);
+const names = async (id: string) => (await db.getList(id))?.items.map((item) => item.name);
 
 beforeEach(async () => {
   list = await newList();
@@ -40,8 +43,8 @@ it("keeps the typed order, also across separate adds and later changes", async (
 });
 
 it("tells an empty list from a missing one", async () => {
-  expect(await db.getItems(list)).toEqual([]);
-  expect(await db.getItems("A".repeat(22))).toBeNull();
+  expect(await db.getList(list)).toEqual({ items: [], order: DEPARTMENTS });
+  expect(await db.getList("A".repeat(22))).toBeNull();
   expect(await db.addItems("A".repeat(22), [product("x")])).toBe("missing");
 });
 
@@ -50,7 +53,7 @@ it("checks, moves and deletes only the chosen product", async () => {
   await db.addItems(list, [a, b]);
   await db.setDone(list, a.id, true);
   await db.move(list, a.id, "Frozen");
-  expect(await db.getItems(list)).toMatchObject([
+  expect((await db.getList(list))?.items).toMatchObject([
     { name: "a", done: true, placement: "Frozen", placedBy: "person" },
     { name: "b", done: false, placement: "Unsorted", placedBy: "nobody" },
   ]);
@@ -66,7 +69,7 @@ it("does not let one list change a product of another", async () => {
   await db.move(other, mine.id, "Baby");
   await db.deleteItem(other, mine.id);
   await db.addItems(other, [{ id: mine.id, name: "taken over" }]);
-  expect(await db.getItems(list)).toMatchObject([{ name: "mine", done: false, placement: "Unsorted" }]);
+  expect((await db.getList(list))?.items).toMatchObject([{ name: "mine", done: false, placement: "Unsorted" }]);
   expect(await names(other)).toEqual([]);
 });
 
@@ -84,6 +87,33 @@ it("holds the limit when two phones add at the same moment", async () => {
   expect(await names(list)).toHaveLength(MAX_ITEMS * 0.75);
 });
 
+it("saves the order of departments for one list only (D5)", async () => {
+  const order = [...DEPARTMENTS].reverse();
+  await db.setOrder(list, order);
+  expect((await db.getList(list))?.order).toEqual(order);
+  expect((await db.getList(await newList()))?.order).toEqual(DEPARTMENTS);
+});
+
+it("tells another phone within 2 seconds, but not the page that made the change (D2)", async () => {
+  const heard: string[] = [];
+  const settings = { url, key: env.SUPABASE_PUBLISHABLE_KEY! };
+  const listen = (id: string, page: string) =>
+    new Promise<() => void>((resolve) => {
+      const stop = subscribeToList(settings, id, page, {
+        onChange: () => void heard.push(page),
+        onLive: (live) => live && resolve(stop),
+      });
+    });
+  const stops = await Promise.all([listen(list, "mine"), listen(list, "theirs"), listen(await newList(), "other list")]);
+  const started = Date.now();
+  await announcer(url, env.SUPABASE_SECRET_KEY!)(list, "mine");
+  await expect.poll(() => heard, { timeout: 2000, interval: 10 }).toEqual(["theirs"]);
+  console.log(`Heard after ${Date.now() - started} ms`);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(heard).toEqual(["theirs"]);
+  for (const stop of stops) stop();
+});
+
 const claim = (id = list, dailyCalls = 1_000_000) => db.claimProducts(id, "db-test", dailyCalls);
 const done = (placements: { id: string; department: "Frozen" | null }[]) => ({ outcome: "ok" as const, duration: 5, placements });
 
@@ -97,7 +127,7 @@ it("sorts products once, and does not ask again when Gemini was unsure", async (
   // A second phone must not pay for the same question.
   expect(await claim()).toEqual({ status: "busy" });
   await db.finishCall(list, first.call, [peas.id, odd.id], done([{ id: peas.id, department: "Frozen" }, { id: odd.id, department: null }]));
-  expect(await db.getItems(list)).toMatchObject([
+  expect((await db.getList(list))?.items).toMatchObject([
     { placement: "Frozen", placedBy: "gemini" },
     { placement: "Unsorted", placedBy: "gemini" },
   ]);
@@ -120,7 +150,7 @@ it("lets a person win over an answer that arrives later (PLAN)", async () => {
   if (first.status !== "ok") throw new Error(first.status);
   await db.move(list, peas.id, "Baby");
   await db.finishCall(list, first.call, [peas.id], done([{ id: peas.id, department: "Frozen" }]));
-  expect(await db.getItems(list)).toMatchObject([{ placement: "Baby", placedBy: "person" }]);
+  expect((await db.getList(list))?.items).toMatchObject([{ placement: "Baby", placedBy: "person" }]);
 });
 
 it("frees products after a failure, 50 at a time, and stops at the daily limit", async () => {

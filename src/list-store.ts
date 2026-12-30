@@ -1,10 +1,14 @@
-import { type Change, changeList, type Item, MAX_ITEMS, needsSorting } from "../shared/list.ts";
+import { DEPARTMENTS, type Department } from "../shared/departments.ts";
+import { type Change, changeList, changeOrder, type Item, MAX_ITEMS, needsSorting, type Snapshot } from "../shared/list.ts";
 import { ListError, type ListsApi } from "./lists-api.ts";
 import { newId } from "./new-id.ts";
 
 export interface ListState {
   status: "loading" | "ready" | "missing" | "unreachable";
+  /** Null until a new list has been created. */
+  listId: string | null;
   items: Item[];
+  order: readonly Department[];
   /** Changes on screen that the server has not confirmed. */
   waiting: number;
   /** Why the shopper should not fully trust the screen right now. */
@@ -36,7 +40,7 @@ const BUSY_CHECKS = 8;
  * can safely be sent twice, so a lost reply does no harm.
  */
 export function createListStore(api: ListsApi, listId: string | null, onCreated?: (id: string) => void) {
-  let saved: Item[] = [];
+  let saved: Snapshot = { items: [], order: DEPARTMENTS };
   let waiting: Change[] = [];
   let wantsRefresh = false;
   let working = false;
@@ -44,7 +48,9 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
   let typed = "";
   let state: ListState = {
     status: listId ? "loading" : "ready",
+    listId,
     items: [],
+    order: DEPARTMENTS,
     waiting: 0,
     trouble: null,
     sorting: "idle",
@@ -57,11 +63,17 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
   const onAnswer: (() => void)[] = [];
   const listeners = new Set<() => void>();
 
+  const onScreen = (): Snapshot => ({
+    items: waiting.reduce(changeList, saved.items),
+    order: waiting.reduce(changeOrder, saved.order),
+  });
+
   function show(next: Partial<Pick<ListState, "status" | "trouble" | "sorting" | "stuck" | "problem">> = {}) {
     state = {
       ...state,
       ...next,
-      items: waiting.reduce(changeList, saved),
+      listId,
+      ...onScreen(),
       waiting: waiting.length,
       draft: [...returned, typed].join("\n"),
     };
@@ -81,8 +93,6 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
       saved = await api.send(listId, change);
       waiting = waiting.slice(1);
     }
-    // Every reply is the whole current list, so a saved change is a refresh too.
-    wantsRefresh = false;
     show({ status: "ready", ...(waiting.length === 0 && { trouble: null }) });
     for (const resolve of onAnswer.splice(0)) resolve();
     sortWhenNeeded();
@@ -90,7 +100,7 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
 
   const pauseFor = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
-  const unplaced = () => saved.filter(needsSorting).map(({ id }) => id);
+  const unplaced = () => saved.items.filter(needsSorting).map(({ id }) => id);
 
   /**
    * Starts sorting for products that were not tried yet. A failure holds until something new arrives or
@@ -161,14 +171,18 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
     let pause = FIRST_PAUSE;
     while (waiting.length > 0 || (wantsRefresh && listId)) {
       const slow = setTimeout(() => waiting.length > 0 && show({ trouble: "unsaved" }), SLOW);
+      // Cleared before asking: a change announced while the reply is on its way may not be in it.
+      const wanted = wantsRefresh;
+      wantsRefresh = false;
       try {
         await step();
         pause = FIRST_PAUSE;
       } catch (error) {
+        wantsRefresh ||= wanted;
         const kind = error instanceof ListError ? error.kind : "failed";
         if (kind === "missing") {
           // Everything known stays available for moveToNewList.
-          saved = waiting.reduce(changeList, saved);
+          saved = onScreen();
           waiting = [];
           wantsRefresh = false;
           sortRun += 1;
@@ -205,10 +219,15 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
 
   function refuse(change: Change, kind: "full" | "invalid") {
     const ids = change.type === "add" ? change.products.map(({ id }) => id) : [];
-    const name = change.type === "add" ? change.products[0]?.name : state.items.find(({ id }) => id === change.id)?.name;
+    const name =
+      change.type === "add"
+        ? change.products[0]?.name
+        : change.type === "reorder"
+          ? "the order of departments"
+          : state.items.find(({ id }) => id === change.id)?.name;
     const more = ids.length > 1 ? ` and ${ids.length - 1} more` : "";
     if (change.type === "add") returned = [...returned, ...change.products.map((product) => product.name)];
-    waiting = waiting.filter((other) => other !== change && (other.type === "add" || !ids.includes(other.id)));
+    waiting = waiting.filter((other) => other !== change && (!("id" in other) || !ids.includes(other.id)));
     show({
       ...(waiting.length === 0 && { trouble: null }),
       problem:
@@ -245,13 +264,16 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
       if (state.sorting === "idle" || state.sorting === "limit") show({ stuck: new Set() });
       refresh();
     },
+    /** Another phone changed the list. */
+    changedElsewhere: refresh,
     sortAgain: () => void sort(),
     retryNow: () => endPause(),
     /** After the list was deleted: a new list with everything that was on screen. */
     moveToNewList() {
-      const items = saved.map((item) => ({ ...item, id: newId() }));
+      const items = saved.items.map((item) => ({ ...item, id: newId() }));
+      const { order } = saved;
       listId = null;
-      saved = [];
+      saved = { items: [], order: DEPARTMENTS };
       show({ status: "ready" });
       change(
         { type: "add", products: items.map(({ id, name }) => ({ id, name })) },
@@ -259,6 +281,7 @@ export function createListStore(api: ListsApi, listId: string | null, onCreated?
           ...(placement === "Unsorted" ? [] : [{ type: "move" as const, id, department: placement }]),
           ...(done ? [{ type: "setDone" as const, id, done }] : []),
         ]),
+        ...(order.every((department, i) => department === DEPARTMENTS[i]) ? [] : [{ type: "reorder" as const, order }]),
       );
     },
   };

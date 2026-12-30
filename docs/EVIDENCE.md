@@ -24,10 +24,26 @@ The real shopping trip (D7) is the fairer test.
 
 ## D4: Gemini fails
 
-**Run:** `npm test` (143 tests) and `npm run test:db` (11 tests) on 2026-12-30, with simulated replies.
+**Run:** `npm test` (159 tests) and `npm run test:db` (13 tests) on 2026-12-30, with simulated replies.
 
 A timeout, prose instead of JSON, an unknown department, a skipped product, a cut-off answer, a used-up quota and a broken connection all leave every product in the list. When only some products are answered, those are sorted and the rest are shown as a failure. Prose was also tried in the browser: the product stayed under Unsorted, with a message and a retry.
 
+## D2 and D5: two devices
+
+**Run:** two browser windows on one computer, local Supabase, 2026-12-30. The time is from the click in one window to the change on screen in the other. The limit for D2 is 2 seconds.
+
+| Action | Time |
+|---|---|
+| Check a product | 28 ms |
+| Move a product | 24 ms |
+| Delete a product | 42 ms |
+| Add a product | 34 ms |
+| Change the order of departments (D5) | 19 ms |
+
+The changed order was still there after a refresh (D5). `npm run test:db` also checks that a change is announced to other phones, only for the right list.
+
+**What this does not show:** everything ran on one computer, with no real network in between. Both are repeated on two phones after the first deploy.
+
 ## Not checked yet
 
-D2, D5, D6 on the public site, and D7.
+D2 and D5 on two real phones, D6 on the public site, and D7.

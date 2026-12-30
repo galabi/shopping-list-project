@@ -1,8 +1,9 @@
-import { useId, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 import { UNSORTED } from "../shared/departments.ts";
 import { type Change, type Group, type Item, needsSorting } from "../shared/list.ts";
 import { DepartmentIcon } from "./DepartmentIcon.tsx";
 import { optionsButtonId } from "./element-ids.ts";
+import { Sortable, type SortableFrame } from "./SortableDepartments.tsx";
 import { useGlide } from "./use-glide.ts";
 
 interface Props {
@@ -14,13 +15,29 @@ interface Props {
   onOpenMenu: (itemId: string) => void;
 }
 
-export function DepartmentSection({ group, stuck, locked, onChange, onOpenMenu }: Props) {
+/** Unsorted always stays on top, so only real departments can be dragged. */
+export function DepartmentSection(props: Props) {
+  const { placement } = props.group;
+  if (placement === UNSORTED) return <Section {...props} />;
+  return (
+    <Sortable department={placement} disabled={props.locked}>
+      {(handle, frame) => <Section {...props} handle={handle} frame={frame} />}
+    </Sortable>
+  );
+}
+
+interface SectionProps extends Props {
+  handle?: ReactNode;
+  frame?: SortableFrame;
+}
+
+function Section({ group, stuck, locked, onChange, onOpenMenu, handle, frame }: SectionProps) {
   const titleId = useId();
   const rows = useRef<HTMLUListElement>(null);
   useGlide(rows);
   const kind = group.placement === UNSORTED ? "unsorted" : group.left === 0 ? "done" : "";
   return (
-    <section className={`department ${kind}`} aria-labelledby={titleId}>
+    <section ref={frame?.ref} style={frame?.style} className={`department ${kind}`} aria-labelledby={titleId}>
       <div className="heading">
         <span className="badge">
           <DepartmentIcon placement={group.placement} />
@@ -30,6 +47,7 @@ export function DepartmentSection({ group, stuck, locked, onChange, onOpenMenu }
           {group.left > 0 ? group.left : "Done"}
           {group.left > 0 && <span className="for-screen-readers"> left</span>}
         </span>
+        {handle}
       </div>
       <ul ref={rows}>
         {group.items.map((item) => (

@@ -92,6 +92,7 @@ People shopping from a list sent over WhatsApp keep returning to the same aisle 
 | The server refuses a product, for example because the list is full | The reason, and the product returns to the add field |
 | The list cannot be opened | "Couldn't open the list". The page keeps trying |
 | The list was deleted while open | Its products stay on screen and can be moved to a new list **[Approved]** |
+| Live updates are down | The page looks for changes itself every 15 seconds |
 | Invalid link | "List not found" and an option to create a new one |
 
 ## 7. Architectural boundaries

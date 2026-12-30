@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { UNSORTED } from "../shared/departments.ts";
+import { DEPARTMENTS, type Department, UNSORTED } from "../shared/departments.ts";
 import { changeList, type Item, MAX_ITEMS } from "../shared/list.ts";
 import { createApi } from "./api.ts";
 import type { ListsDb } from "./lists-db.ts";
@@ -9,6 +9,7 @@ const B = "22222222-2222-4222-8222-222222222222";
 
 function memoryDb() {
   const lists = new Map<string, Item[]>();
+  const orders = new Map<string, readonly Department[]>();
   const apply = (id: string, change: Parameters<typeof changeList>[1]) => {
     const items = lists.get(id);
     if (items) lists.set(id, changeList(items, change));
@@ -16,7 +17,11 @@ function memoryDb() {
   };
   const db: ListsDb = {
     createList: async (id) => void lists.set(id, []),
-    getItems: async (id) => lists.get(id) ?? null,
+    getList: async (id) => {
+      const items = lists.get(id);
+      return items ? { items, order: orders.get(id) ?? DEPARTMENTS } : null;
+    },
+    setOrder: async (id, order) => void orders.set(id, order),
     addItems: async (id, products) => {
       const items = lists.get(id);
       if (!items) return "missing";
@@ -36,15 +41,22 @@ function memoryDb() {
 let db: ListsDb;
 let lists: Map<string, Item[]>;
 let api: (request: Request) => Promise<Response>;
+let announced: [string, string | null][];
 beforeEach(() => {
   ({ db, lists } = memoryDb());
-  api = createApi(() => db, async (_db, id) => (lists.has(id) ? "busy" : "missing"));
+  announced = [];
+  api = createApi({
+    getDb: () => db,
+    sort: async (_db, id) => (lists.has(id) ? "done" : "missing"),
+    announce: async (id, page) => void announced.push([id, page]),
+  });
 });
 
-async function call(method: string, path: string, body?: unknown) {
+async function call(method: string, path: string, body?: unknown, page?: string) {
   const response = await api(
     new Request(`http://site/api${path}`, {
       method,
+      headers: page ? { "x-page": page } : {},
       body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
     }),
   );
@@ -63,7 +75,7 @@ describe("lists", () => {
 
   it("returns a list by its id, and tells caches not to keep it", async () => {
     const result = await call("GET", `/lists/${await newList()}`);
-    expect(result).toMatchObject({ status: 200, body: { items: [] } });
+    expect(result).toMatchObject({ status: 200, body: { items: [], order: DEPARTMENTS } });
     expect(result.headers.get("cache-control")).toBe("no-store");
   });
 
@@ -123,8 +135,50 @@ describe("products", () => {
 });
 
 it("sorts a list on request and passes the outcome on", async () => {
-  expect(await call("POST", `/lists/${await newList()}/sort`)).toMatchObject({ status: 200, body: { outcome: "busy" } });
+  expect(await call("POST", `/lists/${await newList()}/sort`)).toMatchObject({ status: 200, body: { outcome: "done" } });
   expect((await call("POST", `/lists/${"A".repeat(22)}/sort`)).status).toBe(404);
+});
+
+describe("the order of departments", () => {
+  it("is saved for the list", async () => {
+    const order = [...DEPARTMENTS].reverse();
+    const id = await newList();
+    expect((await call("PUT", `/lists/${id}/order`, { order })).body.order).toEqual(order);
+    expect((await call("GET", `/lists/${id}`)).body.order).toEqual(order);
+    expect((await call("GET", `/lists/${await newList()}`)).body.order).toEqual(DEPARTMENTS);
+  });
+  it.each([[[]], [DEPARTMENTS.slice(1)], [[...DEPARTMENTS, "Aisle 7"]], ["Frozen"]])("refuses the order %j", async (order) => {
+    expect((await call("PUT", `/lists/${await newList()}/order`, { order })).status).toBe(400);
+  });
+});
+
+describe("telling other phones", () => {
+  it("announces every kind of change, with the page that made it", async () => {
+    const id = await newList();
+    await call("POST", `/lists/${id}/items`, { products: [{ id: A, name: "peas" }] }, "page-1");
+    await call("PATCH", `/lists/${id}/items/${A}`, { done: true }, "page-1");
+    await call("PUT", `/lists/${id}/order`, { order: DEPARTMENTS }, "page-1");
+    await call("DELETE", `/lists/${id}/items/${A}`, undefined, "page-1");
+    await call("POST", `/lists/${id}/sort`, undefined, "page-1");
+    expect(announced).toEqual(Array(5).fill([id, "page-1"]));
+  });
+  it("stays silent about reading and about refused changes, and ignores a strange page name", async () => {
+    const id = await newList();
+    await call("GET", `/lists/${id}`);
+    await call("PATCH", `/lists/${id}/items/${A}`, { done: "yes" });
+    expect(announced).toEqual([]);
+    await call("PATCH", `/lists/${id}/items/${A}`, { done: true }, "<script>");
+    expect(announced).toEqual([[id, null]]);
+  });
+  it("still saves when the announcement fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const id = await newList();
+    const quiet = createApi({ getDb: () => db, sort: async () => "done", announce: async () => Promise.reject(new Error("down")) });
+    const body = JSON.stringify({ products: [{ id: A, name: "peas" }] });
+    expect((await quiet(new Request(`http://site/api/lists/${id}/items`, { method: "POST", body }))).status).toBe(200);
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
 });
 
 describe("input that does not fit", () => {
@@ -158,9 +212,13 @@ describe("input that does not fit", () => {
 
 it("reports a database failure without leaking its details", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
-  const broken = createApi(() => {
-    throw new Error("password=hunter2");
-  }, async () => "done");
+  const broken = createApi({
+    getDb: () => {
+      throw new Error("password=hunter2");
+    },
+    sort: async () => "done",
+    announce: async () => {},
+  });
   const response = await broken(new Request("http://site/api/lists", { method: "POST" }));
   expect(response.status).toBe(500);
   expect(await response.text()).toBe('{"error":"failed"}');

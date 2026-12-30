@@ -28,6 +28,12 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .top h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -0.024em; }
 .top p { margin-top: 2px; color: var(--soft); }
 
+.top > div:first-child { flex: 1; min-width: 0; }
+.share { position: relative; flex: none; }
+.share button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--fill); color: var(--blue); }
+.share svg { width: 22px; margin-top: -2px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.share-result { position: absolute; z-index: 3; top: 50px; right: 0; width: max-content; max-width: 220px; padding: 8px 14px; border-radius: 16px; background: var(--ink); color: #fff !important; font-size: 15px; }
+
 .ring { position: relative; flex: none; width: 62px; height: 62px; display: grid; place-items: center; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke: var(--quiet); stroke-width: 7; }
@@ -69,7 +75,11 @@ button { padding: 0; border: 0; background: none; cursor: pointer; }
 .heading h2 { flex: 1; font-size: 23px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; }
 .badge { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 11px; background: var(--blue); color: #fff; }
 .icon { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.count { flex: none; min-width: 48px; text-align: center; color: var(--soft); font-variant-numeric: tabular-nums; }
+.count { flex: none; min-width: 40px; text-align: center; color: var(--soft); font-variant-numeric: tabular-nums; }
+.handle { flex: none; width: 48px; height: 44px; margin-left: -8px; display: grid; place-items: center; color: var(--soft); touch-action: none; cursor: grab; }
+.handle svg { width: 20px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.handle:disabled { opacity: 0.45; }
+.dragged { margin: 0; padding: 10px; border-radius: 18px; background: #fff; box-shadow: 0 10px 30px -8px #0b142066; cursor: grabbing; }
 .unsorted .badge { background: var(--tag); color: var(--ink); }
 .done .badge { background: var(--quiet); color: #48586a; }
 .done h2 { color: var(--soft); }
